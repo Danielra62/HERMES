@@ -38,7 +38,17 @@ class _ImagenEncolada:
     mostrar: bool = False
 
 
+@dataclass
+class _MensajeEncolado:
+    titulo: str
+    texto: str
+    icono: str
+    confirmado: threading.Event = field(default_factory=threading.Event)
+    mostrar: bool = False
+
+
 _COLA_IMAGENES: queue.Queue[_ImagenEncolada] = queue.Queue()
+_COLA_MENSAJES: queue.Queue[_MensajeEncolado] = queue.Queue()
 
 
 def manejar_comando(data):
@@ -47,9 +57,16 @@ def manejar_comando(data):
     if data.startswith(CMD_MENSAJE):
         try:
             _, titulo, texto, icono = data.split("|")
-            mostrar_mensaje(titulo, texto, icono)
-        except Exception as e:
-            print("[ERROR] Formato de mensaje inválido:", e)
+        except ValueError as exc:
+            print("[ERROR] Formato de mensaje inválido:", exc)
+            return
+
+        try:
+            mensaje = _encolar_mensaje(titulo, texto, icono)
+            mensaje.mostrar = True
+            mensaje.confirmado.set()
+        except RuntimeError as exc:
+            print(f"[ERROR] No se pudo mostrar el mensaje: {exc}")
 
 
 def manejar_orden_v2(tipo_orden, payload) -> tuple[str, str, str]:
@@ -222,6 +239,21 @@ def _traer_ventana_al_frente(ventana: tk.Toplevel) -> None:
             user32.AttachThreadInput(id_hilo_actual, id_hilo_frente, False)
 
 
+def _centrar_ventana(ventana: tk.Toplevel) -> None:
+    ventana.update_idletasks()
+    ancho = ventana.winfo_width()
+    alto = ventana.winfo_height()
+    x = max(0, (ventana.winfo_screenwidth() - ancho) // 2)
+    y = max(0, (ventana.winfo_screenheight() - alto) // 2)
+    ventana.geometry(f"+{x}+{y}")
+
+
+def _poner_ventana_al_frente_y_centrada(ventana: tk.Toplevel) -> None:
+    _traer_ventana_al_frente(ventana)
+    _centrar_ventana(ventana)
+    ventana.after(100, _centrar_ventana, ventana)
+
+
 def _mostrar_imagen(raiz: tk.Tk, ruta: str) -> None:
     try:
         with Image.open(ruta) as imagen:
@@ -241,23 +273,55 @@ def _mostrar_imagen(raiz: tk.Tk, ruta: str) -> None:
         etiqueta = ttk.Label(ventana, image=foto)
         etiqueta.image = foto
         etiqueta.pack()
-        ventana.update_idletasks()
-        x = max(0, (ventana.winfo_screenwidth() - ventana.winfo_width()) // 2)
-        y = max(0, (ventana.winfo_screenheight() - ventana.winfo_height()) // 2)
-        ventana.geometry(f"+{x}+{y}")
 
         cerrar = lambda _evento=None: _cerrar_ventana_imagen(ventana, ruta)
         ventana.protocol("WM_DELETE_WINDOW", cerrar)
         ventana.bind("<Button-1>", cerrar)
         ventana.bind("<Escape>", cerrar)
-        _traer_ventana_al_frente(ventana)
+        _poner_ventana_al_frente_y_centrada(ventana)
     except Exception as exc:
         print(f"[ERROR] No se pudo mostrar {ruta}: {exc}")
         _eliminar_archivo(ruta)
 
 
+def _encolar_mensaje(titulo: str, texto: str, icono: str) -> _MensajeEncolado:
+    if not _asegurar_interfaz_lista(timeout=2):
+        raise RuntimeError("El hilo de interfaz no está disponible")
+
+    mensaje = _MensajeEncolado(titulo, texto, icono)
+    with _LOCK_INTERFAZ:
+        if (
+            _HILO_INTERFAZ is None
+            or not _HILO_INTERFAZ.is_alive()
+            or not _INTERFAZ_LISTA.is_set()
+        ):
+            raise RuntimeError("El hilo de interfaz dejó de estar listo")
+        _COLA_MENSAJES.put(mensaje)
+    return mensaje
+
+
 def _procesar_cola_imagenes(raiz: tk.Tk) -> None:
     try:
+        while True:
+            try:
+                mensaje = _COLA_MENSAJES.get_nowait()
+            except queue.Empty:
+                break
+            if not mensaje.confirmado.is_set():
+                _COLA_MENSAJES.put(mensaje)
+                break
+            if mensaje.mostrar:
+                try:
+                    ventana = mostrar_mensaje(
+                        raiz,
+                        mensaje.titulo,
+                        mensaje.texto,
+                        mensaje.icono,
+                    )
+                    _poner_ventana_al_frente_y_centrada(ventana)
+                except Exception as exc:
+                    print(f"[ERROR] No se pudo mostrar el mensaje: {exc}")
+
         while True:
             try:
                 imagen = _COLA_IMAGENES.get_nowait()
@@ -377,12 +441,14 @@ def _manejar_conexion(conn, direccion):
                         _eliminar_archivo(ruta_imagen)
             elif tipo_orden == TipoOrden.MENSAJE:
                 titulo, texto, icono = manejar_orden_v2(tipo_orden, payload)
-                conn.sendall(b"OK")
-                threading.Thread(
-                    target=mostrar_mensaje,
-                    args=(titulo, texto, icono),
-                    daemon=True,
-                ).start()
+                mensaje = _encolar_mensaje(titulo, texto, icono)
+                try:
+                    conn.sendall(b"OK")
+                except Exception:
+                    mensaje.confirmado.set()
+                    raise
+                mensaje.mostrar = True
+                mensaje.confirmado.set()
             else:
                 raise ValueError(f"Tipo de orden v2 no soportado: {tipo_orden}")
         else:

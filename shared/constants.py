@@ -20,5 +20,5 @@ ICONOS = {
 }
 
 # ── Versión ───────────────────────────────────────────────────
-VERSION = "0.1.1"
+VERSION = "0.1.4"
 APP_NOMBRE = "Hermes"

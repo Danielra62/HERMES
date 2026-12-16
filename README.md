@@ -67,7 +67,7 @@ HERMES/
 |   `-- core/
 |       |-- heartbeat.py    # Heartbeats periódicos al admin aprendido
 |       |-- listener.py     # Servidor TCP
-|       |-- messaging.py     # MessageBox de Windows
+|       |-- messaging.py     # Ventana Tkinter para mensajes emergentes
 |       `-- wallpaper.py     # Fondo de Windows
 |
 |-- shared/constants.py     # Puerto, comandos y version
