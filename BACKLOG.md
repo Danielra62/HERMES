@@ -192,57 +192,30 @@ conocido del repositorio al 17 de noviembre de 2026. Los números identifican
   - Decisión: no modificar `VersionA.exe` ni reemplazar o desactivar el
     Programador de tareas existente. Las pruebas de ejecución y la documentación
     de uso para el usuario final se harán al validar y empaquetar la función.
-- [x] **6.2 — Definir el acceso autorizado a la nueva orden.**
-  - Decisión: usar TLS mutuo para la orden de backup en un endpoint dedicado
-    propuesto en el puerto TCP 5007. Se conserva el puerto 5005 para las órdenes
-    actuales y el 5006 para heartbeat. El cliente valida el certificado del admin
-    y el admin valida el certificado del cliente destinatario. No aceptar esta
-    orden por TCP sin cifrar ni permitir fallback silencioso.
-  - La disponibilidad de 5007 en la red institucional aún debe probarse con un
-    listener piloto; que no haya un listener en la PC local no confirma que la
-    red/firewall permita la conexión.
-  - Solo clientes de oficina habilitados para backup tendrán identidad/certificado
-    provisionado; los clientes de laboratorio sin esa función no deben requerir
-    certificados ni aceptar la nueva orden.
-  - Las identidades serán propias de HERMES: no cambiar ni crear cuentas locales,
-    contraseñas o credenciales usadas por ONPE. Usar una clave privada distinta
-    por equipo, protegida con permisos de archivos/certificado para el proceso
-    cliente; no empaquetar una misma clave privada en todos los instaladores.
-    Guardar y cargar los certificados desde la ubicación privada de HERMES, sin
-    instalarlos en el almacén global de confianza de Windows ni modificar
-    certificados, archivos o configuración de ONPE.
-  - Posponer la provisión de certificados reales; durante desarrollo y pruebas
-    usar una CA y certificados de prueba. Definir/probar emisión, instalación
-    protegida, renovación y revocación como requisito para habilitar producción.
+- [x] **6.2 — Definir el acceso a la nueva orden.**
+  - Decisión inicial: se evaluó TLS mutuo en un puerto dedicado `5007`.
+  - Decisión vigente (actualizada por indicación de Telemática): retirar mTLS y
+    los certificados por equipo, ya que la red institucional ya provee el
+    aislamiento y control de acceso requeridos. Consolidar el transporte de
+    backup sobre el canal TCP v2 existente en el puerto `5005`, conservando el
+    puerto `5006` para heartbeats.
+  - En el cliente, el listener TCP `5005` acepta las órdenes de backup de forma
+    automática y rechaza la ejecución si no existe `C:\SystemScript\use.bat`
+    (protegiendo equipos de laboratorio sin ese script).
   - En HERMES 0.2 la única operación nueva será iniciar el backup configurado;
     no aceptar comandos, rutas ni argumentos arbitrarios enviados por la red.
     Cualquier acción futura, como apagar equipos del laboratorio, requerirá
     una orden específica, autorización y planificación aparte.
 - [x] **6.3 — Añadir la orden TCP v2 para iniciar el backup local.**
-  - Añadir un tipo de orden documentado y manejarlo en el listener mTLS del
-    puerto 5007, sin fallback al listener TCP actual.
+  - Añadir los códigos `EJECUTAR_BACKUP` (`5`), `CONSULTAR_ESTADO_BACKUP` (`6`),
+    `RESULTADO_BACKUP` (`7`) y `RESPUESTA_ESTADO_BACKUP` (`8`) al listener TCP v2
+    del puerto `5005`.
   - Validar la ruta fija `C:\SystemScript\use.bat`, ejecutarla con el directorio
     de trabajo esperado y los permisos del cliente; no elevar el proceso.
   - Rechazar payloads inválidos y evitar ejecuciones simultáneas del mismo
-    backup en un cliente.
-  - El listener dedicado debe quedar deshabilitado si no hay certificados
-    configurados; una configuración incompleta debe reportar el error sin
-    impedir que continúe el listener legado de 5005. El ACK confirma inicio del
-    proceso, no finalización del respaldo.
-  - Implementado: `EJECUTAR_BACKUP` usa payload vacío;
-    el listener requiere CA, certificado/clave del cliente y huella SHA-256
-    fijada del certificado admin. El emisor admin fija también la huella del
-    certificado del equipo seleccionado. Los archivos de prueba se configuran
-    mediante `HERMES_BACKUP_TLS_CA_FILE`, `HERMES_BACKUP_TLS_CERT_FILE`,
-    `HERMES_BACKUP_TLS_KEY_FILE` y `HERMES_BACKUP_ADMIN_CERT_SHA256`; el
-    instalador y la interfaz de administración aún no están integrados.
-  - La prueba reproducible usa certificados efímeros y loopback con puerto
-    aleatorio; el lanzador está simulado y nunca ejecuta `use.bat`. La
-    dependencia `cryptography` vive solo en `tests/requirements.txt`, no en los
-    requisitos del cliente/admin ni en el instalador.
-  - El piloto de conectividad en la red institucional y la integración del
-    instalador se validan en 6.6.
-- [ ] **6.4 — Informar el ciclo de vida y resultado de la ejecución.**
+    backup en un cliente. El ACK confirma inicio del proceso, no finalización del
+    respaldo.
+- [x] **6.4 — Informar el ciclo de vida y resultado de la ejecución.**
   - Diferenciar orden recibida, proceso iniciado y backup terminado; no tratar
     un ACK de recepción como confirmación de que el backup finalizó.
   - Registrar resultado, código de salida y errores de forma que sobrevivan a
@@ -262,7 +235,15 @@ conocido del repositorio al 17 de noviembre de 2026. Los números identifican
     esa función no requieren fila ni nuevos campos obligatorios en `clientes`;
     los datos todavía no reportados (fecha del marcador/última consulta) deben
     admitir `NULL`. Incluir la migración para SQLite y MySQL.
-- [ ] **6.5 — Añadir el control de envío y resultados al admin.**
+  - Implementado sobre la conexión TCP v2 `5005`: ACK de orden recibida (`RC`),
+    ACK de proceso iniciado (`OK`), resultado final con código de salida y
+    consulta del estado persistido/marcador si se pierde la respuesta. El admin
+    conserva la ejecución como desconocida si no logra reconciliarla.
+  - El cliente conserva el ciclo de vida en `%LOCALAPPDATA%\Hermes\backup_state.json`;
+    el admin crea `backup_estado` (eliminando `huella_certificado` si existía de
+    versiones previas) sin habilitar automáticamente clientes. En MySQL, el tipo
+    de la clave se deriva y valida contra `clientes.id`.
+- [x] **6.5 — Añadir el control de envío y resultados al admin.**
   - Añadir **Backup** al menú lateral. Permitir seleccionar uno o varios
     equipos registrados y enviar únicamente a los seleccionados; no incluir
     un selector de comandos ni destinos no registrados.
@@ -278,6 +259,13 @@ conocido del repositorio al 17 de noviembre de 2026. Los números identifican
   - Bloquear nuevos envíos al mismo equipo mientras la ejecución esté activa.
     Si se pierde el resultado y queda desconocido, exigir revisión y confirmación
     del operador antes de permitir otro intento; registrar esa confirmación.
+  - Implementado en la sección **Backup**: habilitación explícita del equipo
+    registrado, consulta del marcador, selección individual/múltiple, envío a
+    pendientes confirmados y visualización periódica de etapas.
+  - La API solo acepta IDs registrados y habilitados. La reserva por equipo evita
+    envíos simultáneos; las confirmaciones de reintento quedan en
+    `backup_confirmaciones`. Si el admin reinicia con una reserva activa, el
+    resultado pasa a desconocido y requiere una nueva revisión.
 - [ ] **6.6 — Empaquetar y validar el instalador HERMES 0.2.**
   - Incluir el cliente actualizado y conservar el mecanismo de instalación y
     actualización del instalador.
@@ -289,9 +277,6 @@ conocido del repositorio al 17 de noviembre de 2026. Los números identifican
   - Documentar en `README.md` el uso de **Backup**, sus estados y la secuencia
     prevista: Programador de tareas primero y envío por lote de pendientes desde
     HERMES unos días después.
-  - Usar certificados de prueba para validar la instalación en laboratorio;
-    no incluirlos en el instalador de producción ni habilitar el backup en
-    oficinas hasta completar la provisión y protección de certificados reales.
   - En la PC piloto, comprobar que ONPE sigue funcionando antes y después de
     instalar HERMES, sin modificar sus cuentas ni certificados.
   - No reemplazar ni desactivar el Programador de tareas existente hasta

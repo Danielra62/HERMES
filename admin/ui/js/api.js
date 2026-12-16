@@ -73,6 +73,31 @@ const api = {
         '/api/mensajes/grupo', jsonOptions('POST', { grupo, titulo, texto, icono })
     ),
     getIconos: () => requestJSON('/api/iconos'),
+
+    // Backup
+    getBackupEquipos: () => requestJSON('/api/backup/equipos'),
+    habilitarBackup: (clienteId) => requestJSON(
+        '/api/backup/habilitar',
+        jsonOptions('POST', {
+            cliente_id: clienteId,
+        })
+    ),
+    deshabilitarBackup: (clienteId) => requestJSON(
+        '/api/backup/deshabilitar',
+        jsonOptions('POST', { cliente_id: clienteId })
+    ),
+    consultarBackup: (clienteIds) => requestJSON(
+        '/api/backup/consultar',
+        jsonOptions('POST', { cliente_ids: clienteIds })
+    ),
+    enviarBackup: (clienteIds, confirmarDesconocidos = [], operador = '') => requestJSON(
+        '/api/backup/enviar',
+        jsonOptions('POST', {
+            cliente_ids: clienteIds,
+            confirmar_desconocidos: confirmarDesconocidos,
+            operador,
+        })
+    ),
 };
 
 window.hermesApi = api;

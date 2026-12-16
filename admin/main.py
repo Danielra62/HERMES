@@ -9,6 +9,7 @@ from flask import Flask, render_template
 
 from admin.app import api
 from admin.core.image_processing import MAX_UPLOAD_BYTES
+from admin.core.backup_state import inicializar_esquema_backup
 from admin.core.heartbeat_listener import iniciar_listener_heartbeat
 from admin.core.order_delivery import iniciar_worker_ordenes
 from admin.core.scheduler import iniciar_scheduler
@@ -66,6 +67,7 @@ def _iniciar_apertura_navegador() -> None:
 
 
 def main():
+    inicializar_esquema_backup()
     iniciar_listener_heartbeat()
     iniciar_scheduler()
     iniciar_worker_ordenes()

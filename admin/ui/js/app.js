@@ -8,6 +8,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const viewElements = document.querySelectorAll('.view');
     const loader = document.getElementById('loader');
     let gruposActuales = {};
+    let backupEquipos = [];
+    let backupEnProceso = false;
 
     loader.classList.remove('active');
     switchView('dashboard');
@@ -35,6 +37,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Refrescar datos según la vista
         if (targetId === 'dashboard') initDashboard();
         if (targetId === 'clientes') renderClientsList();
+        if (targetId === 'backup') renderBackupList();
     }
 
     // --- CARGAR DATOS INICIALES ---
@@ -105,6 +108,197 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Sincronizar todos los selectores de grupo en la app
     syncGrupoSelects(Object.keys(grupos));
 }
+
+    async function renderBackupList(selectionToKeep = []) {
+        const body = document.getElementById('backup-equipos');
+        const selector = document.getElementById('backup-cliente-habilitar');
+        const error = document.getElementById('backup-error');
+        if (!body || !selector) return;
+        try {
+            const respuesta = await window.hermesApi.getBackupEquipos();
+            if (!respuesta.ok) throw new Error(respuesta.error || 'No se pudo cargar el estado de backup.');
+            backupEquipos = respuesta.clientes;
+            body.replaceChildren();
+
+            if (backupEquipos.length === 0) {
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 6;
+                cell.textContent = 'No hay equipos registrados.';
+                row.appendChild(cell);
+                body.appendChild(row);
+            } else {
+                backupEquipos.forEach((equipo) => {
+                    const row = document.createElement('tr');
+                    const selectionCell = document.createElement('td');
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.className = 'backup-select';
+                    checkbox.dataset.id = equipo.cliente_id;
+                    checkbox.checked = selectionToKeep.includes(equipo.cliente_id);
+                    checkbox.disabled = !equipo.habilitado || isBackupActivo(equipo);
+                    checkbox.setAttribute('aria-label', `Seleccionar ${equipo.nombre}`);
+                    selectionCell.appendChild(checkbox);
+
+                    const clientCell = document.createElement('td');
+                    const clientName = document.createElement('strong');
+                    clientName.textContent = equipo.nombre;
+                    const clientMeta = document.createElement('small');
+                    clientMeta.textContent = `${equipo.ip} · ${equipo.grupo}`;
+                    clientCell.append(clientName, clientMeta);
+
+                    const executionCell = document.createElement('td');
+                    const executionStatus = document.createElement('span');
+                    executionStatus.className = `backup-status ${backupStatusClass(equipo.estado_ejecucion)}`;
+                    executionStatus.textContent = equipo.habilitado
+                        ? backupExecutionLabel(equipo.estado_ejecucion)
+                        : (equipo.backup_configurado ? 'Deshabilitado' : 'No habilitado');
+                    executionCell.appendChild(executionStatus);
+
+                    const monthlyCell = document.createElement('td');
+                    monthlyCell.textContent = equipo.habilitado
+                        ? backupMonthlyLabel(equipo.estado_mensual)
+                        : '—';
+                    if (equipo.fecha_marcador) {
+                        const marker = document.createElement('small');
+                        marker.textContent = `Marcador: ${equipo.fecha_marcador}`;
+                        monthlyCell.appendChild(marker);
+                    }
+
+                    const resultCell = document.createElement('td');
+                    const resultParts = [];
+                    if (equipo.codigo_salida !== null && equipo.codigo_salida !== undefined) {
+                        resultParts.push(`Código: ${equipo.codigo_salida}`);
+                    }
+                    if (equipo.proceso_terminado_en) {
+                        resultParts.push(formatBackupDate(equipo.proceso_terminado_en));
+                    }
+                    if (equipo.detalle) resultParts.push(equipo.detalle);
+                    resultCell.textContent = resultParts.join(' · ') || 'Sin resultado';
+
+                    const actionCell = document.createElement('td');
+                    if (equipo.habilitado) {
+                        const disableButton = document.createElement('button');
+                        disableButton.type = 'button';
+                        disableButton.className = 'btn client-action';
+                        disableButton.textContent = 'Deshabilitar';
+                        disableButton.disabled = isBackupActivo(equipo);
+                        disableButton.addEventListener('click', () => disableBackup(equipo));
+                        actionCell.appendChild(disableButton);
+                    } else {
+                        actionCell.textContent = '—';
+                    }
+                    row.append(
+                        selectionCell,
+                        clientCell,
+                        executionCell,
+                        monthlyCell,
+                        resultCell,
+                        actionCell,
+                    );
+                    body.appendChild(row);
+                });
+            }
+
+            const actuales = backupEquipos.filter(equipo => !equipo.habilitado);
+            selector.replaceChildren();
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = actuales.length
+                ? '-- Selecciona un equipo --'
+                : 'Todos los equipos ya están habilitados';
+            selector.appendChild(placeholder);
+            actuales.forEach((equipo) => {
+                const option = document.createElement('option');
+                option.value = equipo.cliente_id;
+                option.textContent = `${equipo.nombre} — ${equipo.ip} (${equipo.grupo})`;
+                selector.appendChild(option);
+            });
+            document.getElementById('backup-btn-habilitar').disabled =
+                backupEnProceso || actuales.length === 0;
+            document.getElementById('backup-seleccionar-todos').checked = false;
+            error.classList.add('hidden');
+        } catch (exception) {
+            error.textContent = exception.message;
+            error.classList.remove('hidden');
+            body.replaceChildren();
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 6;
+            cell.textContent = 'No se pudo cargar la lista. Revisa la conexión con el admin.';
+            row.appendChild(cell);
+            body.appendChild(row);
+        }
+    }
+
+    function isBackupActivo(equipo) {
+        return ['enviando', 'orden_recibida', 'iniciado'].includes(equipo.estado_ejecucion);
+    }
+
+    function backupExecutionLabel(status) {
+        return {
+            desconocido: 'Desconocido · requiere revisión',
+            enviando: 'Envío en curso',
+            orden_recibida: 'Orden recibida',
+            iniciado: 'Proceso iniciado',
+            completado: 'Finalizado',
+            fallido: 'Fallido',
+        }[status] || 'Sin ejecución';
+    }
+
+    function backupMonthlyLabel(status) {
+        return {
+            registrado: 'Registrado por VersionA',
+            pendiente: 'Pendiente',
+            desconocido: 'Desconocido · revisar equipo',
+        }[status] || 'Sin consultar';
+    }
+
+    function backupStatusClass(status) {
+        if (status === 'completado') return 'is-success';
+        if (status === 'fallido' || status === 'desconocido') return 'is-warning';
+        if (isBackupActivo({ estado_ejecucion: status })) return 'is-active';
+        return '';
+    }
+
+    function formatBackupDate(value) {
+        const parsed = new Date(value);
+        return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+    }
+
+    async function disableBackup(equipo) {
+        if (!confirm(`¿Deshabilitar el backup remoto para ${equipo.nombre} (${equipo.ip})?`)) return;
+        const resultado = await window.hermesApi.deshabilitarBackup(equipo.cliente_id);
+        if (!resultado.ok) {
+            showBackupResult([resultado]);
+            return;
+        }
+        await renderBackupList();
+    }
+
+    function selectedBackupIds() {
+        return [...document.querySelectorAll('.backup-select:checked')]
+            .map(checkbox => Number(checkbox.dataset.id));
+    }
+
+    function showBackupResult(resultados) {
+        const container = document.getElementById('backup-resultados');
+        container.textContent = resultados.map((resultado) => {
+            const equipo = backupEquipos.find(
+                item => item.cliente_id === resultado.cliente_id,
+            );
+            const nombre = equipo
+                ? `${equipo.nombre} (${equipo.ip})`
+                : resultado.cliente_id
+                    ? `Equipo ${resultado.cliente_id}`
+                    : 'Backup';
+            const mensaje = resultado.ok
+                ? `Estado: ${backupExecutionLabel(resultado.resultado?.estado_ejecucion || resultado.estado?.estado_ejecucion)}`
+                : `Error: ${resultado.error || 'No se pudo completar la operación'}`;
+            return `${nombre}: ${mensaje}`;
+        }).join('\n');
+        container.classList.remove('hidden');
+    }
 
     window.removeCliente = async (grupo, ip) => {
         if (confirm(`¿Eliminar ${ip} de ${grupo}?`)) {
@@ -413,6 +607,168 @@ document.addEventListener('DOMContentLoaded', async () => {
             btnSendMsg.disabled = false;
             btnSendMsg.textContent = 'Enviar Mensaje';
         });
+
+        // ### BACKUP VIEW ###
+        const backupBody = document.getElementById('backup-equipos');
+        const backupEnableButton = document.getElementById('backup-btn-habilitar');
+        const backupRefreshButton = document.getElementById('backup-btn-actualizar');
+        const backupPendingButton = document.getElementById('backup-btn-pendientes');
+        const backupSendButton = document.getElementById('backup-btn-enviar');
+        const backupSelectAll = document.getElementById('backup-seleccionar-todos');
+
+        backupEnableButton.addEventListener('click', async () => {
+            const clienteId = Number(document.getElementById('backup-cliente-habilitar').value);
+            const error = document.getElementById('backup-error');
+            error.classList.add('hidden');
+            if (!clienteId) {
+                error.textContent = 'Selecciona un equipo para habilitar.';
+                error.classList.remove('hidden');
+                return;
+            }
+            backupEnableButton.disabled = true;
+            backupEnableButton.textContent = 'Habilitando...';
+            try {
+                const resultado = await window.hermesApi.habilitarBackup(clienteId);
+                if (!resultado.ok) throw new Error(resultado.error || 'No se pudo habilitar el equipo.');
+                await renderBackupList();
+            } catch (exception) {
+                error.textContent = exception.message;
+                error.classList.remove('hidden');
+            } finally {
+                backupEnableButton.disabled = false;
+                backupEnableButton.textContent = 'Habilitar';
+            }
+        });
+
+        backupSelectAll.addEventListener('change', () => {
+            document.querySelectorAll('.backup-select:not(:disabled)').forEach((checkbox) => {
+                checkbox.checked = backupSelectAll.checked;
+            });
+        });
+
+        backupRefreshButton.addEventListener('click', async () => {
+            const ids = backupEquipos
+                .filter(equipo => equipo.habilitado)
+                .map(equipo => equipo.cliente_id);
+            if (!ids.length) {
+                showBackupResult([{ cliente_id: null, ok: false, error: 'No hay equipos habilitados.' }]);
+                return;
+            }
+            await runBackupOperation(
+                backupRefreshButton,
+                'Consultando...',
+                async () => {
+                    const respuesta = await window.hermesApi.consultarBackup(ids);
+                    if (!respuesta.ok) throw new Error(respuesta.error || 'No se pudieron consultar los equipos.');
+                    showBackupResult(respuesta.resultados);
+                },
+                [],
+            );
+        });
+
+        backupPendingButton.addEventListener('click', async () => {
+            const ids = backupEquipos
+                .filter(equipo => (
+                    equipo.habilitado
+                    && equipo.estado_mensual === 'pendiente'
+                    && !isBackupActivo(equipo)
+                    && equipo.estado_ejecucion !== 'desconocido'
+                ))
+                .map(equipo => equipo.cliente_id);
+            if (!ids.length) {
+                showBackupResult([{
+                    cliente_id: null,
+                    ok: false,
+                    error: 'No hay equipos habilitados con estado pendiente confirmado. Actualiza estados o revisa los desconocidos.',
+                }]);
+                return;
+            }
+            await sendBackups(ids);
+        });
+
+        backupSendButton.addEventListener('click', async () => {
+            await sendBackups(selectedBackupIds());
+        });
+
+        async function sendBackups(ids) {
+            if (!ids.length) {
+                showBackupResult([{
+                    cliente_id: null,
+                    ok: false,
+                    error: 'Selecciona al menos un equipo habilitado.',
+                }]);
+                return;
+            }
+            const equipos = ids
+                .map(id => backupEquipos.find(equipo => equipo.cliente_id === id))
+                .filter(Boolean);
+            const desconocidos = equipos.filter(equipo => (
+                equipo.estado_ejecucion === 'desconocido'
+                || equipo.estado_mensual === 'desconocido'
+            ));
+            const resumen = equipos
+                .map(equipo => `${equipo.nombre} (${equipo.ip})`)
+                .join('\n');
+            if (!confirm(`Se iniciará el backup en ${equipos.length} equipo(s):\n\n${resumen}\n\n¿Deseas continuar?`)) {
+                return;
+            }
+
+            let operador = '';
+            if (desconocidos.length) {
+                const detalle = desconocidos
+                    .map(equipo => `${equipo.nombre} (${equipo.ip})`)
+                    .join('\n');
+                if (!confirm(
+                    `Estos equipos tienen un resultado desconocido y requieren revisión:\n\n${detalle}\n\nConfirmas que revisaste el estado y autorizas un nuevo intento?`,
+                )) {
+                    return;
+                }
+                operador = prompt('Registra quién revisó y confirmó el nuevo intento (nombre o usuario):') || '';
+                if (!operador.trim()) {
+                    alert('Debes identificar quién confirma el reintento.');
+                    return;
+                }
+            }
+
+            await runBackupOperation(
+                backupSendButton,
+                'Enviando...',
+                async () => {
+                    const respuesta = await window.hermesApi.enviarBackup(
+                        ids,
+                        desconocidos.map(equipo => equipo.cliente_id),
+                        operador,
+                    );
+                    if (!respuesta.ok) throw new Error(respuesta.error || 'No se pudo iniciar el envío.');
+                    showBackupResult(respuesta.resultados);
+                },
+                ids,
+            );
+        }
+
+        async function runBackupOperation(button, label, action, idsToKeep) {
+            if (backupEnProceso) return;
+            backupEnProceso = true;
+            const originalLabel = button.textContent;
+            const controls = [backupEnableButton, backupRefreshButton, backupPendingButton, backupSendButton];
+            controls.forEach(control => { control.disabled = true; });
+            button.textContent = label;
+            const poll = window.setInterval(() => {
+                if (document.getElementById('backup').classList.contains('hidden')) return;
+                renderBackupList(idsToKeep);
+            }, 1200);
+            try {
+                await action();
+            } catch (exception) {
+                showBackupResult([{ cliente_id: null, ok: false, error: exception.message }]);
+            } finally {
+                window.clearInterval(poll);
+                backupEnProceso = false;
+                controls.forEach(control => { control.disabled = false; });
+                button.textContent = originalLabel;
+                await renderBackupList(idsToKeep);
+            }
+        }
 
         // ### CLIENTS VIEW ###
         const btnAddCli = document.getElementById('btn-add-cliente');

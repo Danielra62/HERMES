@@ -2,12 +2,20 @@
 
 import ipaddress
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from typing import Any
 
 from flask import Blueprint, jsonify, request
 
-from admin.core import clients, image_processing, messaging, order_delivery
+from admin.core import (
+    backup_network,
+    backup_state,
+    clients,
+    image_processing,
+    messaging,
+    order_delivery,
+)
 from shared.constants import ICONOS
 
 
@@ -79,6 +87,110 @@ def add_grupo():
 @api.delete("/grupos/<nombre>")
 def remove_grupo(nombre):
     return jsonify(clients.eliminar_grupo(nombre))
+
+
+def _ids_clientes(datos: dict, clave: str) -> list[int] | tuple:
+    ids = datos.get(clave)
+    if (
+        not isinstance(ids, list)
+        or not ids
+        or any(type(cliente_id) is not int or cliente_id <= 0 for cliente_id in ids)
+    ):
+        return jsonify({
+            "ok": False,
+            "error": f"{clave} debe ser una lista no vacía de IDs positivos",
+        }), 400
+    if len(set(ids)) != len(ids):
+        return jsonify({"ok": False, "error": f"{clave} contiene IDs repetidos"}), 400
+    return ids
+
+
+@api.get("/backup/equipos")
+def get_backup_equipos():
+    resultado = backup_state.listar_clientes_backup()
+    return (jsonify(resultado), 200) if resultado.get("ok") else (jsonify(resultado), 500)
+
+
+@api.post("/backup/habilitar")
+def habilitar_backup_cliente():
+    datos = _datos_json()
+    cliente_id = datos.get("cliente_id")
+    if type(cliente_id) is not int or cliente_id <= 0:
+        return jsonify({"ok": False, "error": "cliente_id debe ser un entero positivo"}), 400
+    try:
+        resultado = backup_state.habilitar_backup(cliente_id)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return (jsonify(resultado), 200) if resultado.get("ok") else (jsonify(resultado), 404)
+
+
+@api.post("/backup/deshabilitar")
+def deshabilitar_backup_cliente():
+    cliente_id = _datos_json().get("cliente_id")
+    if type(cliente_id) is not int or cliente_id <= 0:
+        return jsonify({"ok": False, "error": "cliente_id debe ser un entero positivo"}), 400
+    resultado = backup_state.deshabilitar_backup(cliente_id)
+    if not resultado.get("ok"):
+        return jsonify(resultado), 500
+    if not resultado.get("actualizado"):
+        return jsonify({"ok": False, "error": "El cliente no está habilitado"}), 404
+    return jsonify(resultado)
+
+
+@api.post("/backup/consultar")
+def consultar_backup_clientes():
+    datos = _datos_json()
+    ids = _ids_clientes(datos, "cliente_ids")
+    if isinstance(ids, tuple):
+        return ids
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        resultados = list(executor.map(backup_network.consultar_estado_backup, ids))
+    return jsonify({"ok": True, "resultados": resultados})
+
+
+@api.post("/backup/enviar")
+def enviar_backup_clientes():
+    datos = _datos_json()
+    ids = _ids_clientes(datos, "cliente_ids")
+    if isinstance(ids, tuple):
+        return ids
+    confirmar = datos.get("confirmar_desconocidos", [])
+    operador = datos.get("operador", "")
+    if (
+        not isinstance(confirmar, list)
+        or any(type(cliente_id) is not int for cliente_id in confirmar)
+        or not set(confirmar).issubset(ids)
+    ):
+        return jsonify({
+            "ok": False,
+            "error": "confirmar_desconocidos debe ser un subconjunto de cliente_ids",
+        }), 400
+    if len(set(confirmar)) != len(confirmar):
+        return jsonify({
+            "ok": False,
+            "error": "confirmar_desconocidos contiene IDs repetidos",
+        }), 400
+    if not isinstance(operador, str) or len(operador.strip()) > 120:
+        return jsonify({
+            "ok": False,
+            "error": "El operador debe ser texto de hasta 120 caracteres",
+        }), 400
+    if confirmar and not operador.strip():
+        return jsonify({
+            "ok": False,
+            "error": "Indica quién confirma los reintentos de estado desconocido",
+        }), 400
+
+    def enviar(cliente_id: int) -> dict:
+        return backup_network.enviar_orden_backup(
+            cliente_id,
+            confirmar_desconocido=cliente_id in confirmar,
+            operador=operador,
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        resultados = list(executor.map(enviar, ids))
+    return jsonify({"ok": True, "resultados": resultados})
 
 
 @api.get("/iconos")

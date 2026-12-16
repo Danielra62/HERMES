@@ -1,137 +1,113 @@
-import ssl
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cliente.core import backup_listener
 from cliente import main as cliente_main
+from cliente.core import listener
+from shared.protocol import VERSION_PROTOCOLO, TipoOrden
 
 
 class BackupListenerTests(unittest.TestCase):
     def setUp(self):
         self.conn = MagicMock()
-        self.seguro = MagicMock()
-        self.seguro.__enter__.return_value = self.seguro
-        self.contexto = MagicMock()
-        self.contexto.wrap_socket.return_value = self.seguro
+        self.conn.recv.return_value = bytes([VERSION_PROTOCOLO])
         self.direccion = ("192.168.1.20", 50000)
-        self.huella_admin = "ab" * 32
 
-    def test_accepts_only_empty_run_backup_order_from_pinned_admin(self):
+    def test_accepts_empty_run_backup_order_on_port_5005(self):
         with (
-            patch.object(
-                self.seguro,
-                "getpeercert",
-                return_value=b"admin-certificate",
-            ),
             patch(
-                "cliente.core.backup_listener.huella_sha256_certificado",
-                return_value=self.huella_admin,
+                "cliente.core.listener.recibir_orden",
+                return_value=(TipoOrden.EJECUTAR_BACKUP, 123, b""),
             ),
+            patch("cliente.core.listener.registrar_ip_admin") as registrar_ip,
+            patch("cliente.core.listener.limpiar_temporales"),
+            patch("cliente.core.listener.backup_en_ejecucion", return_value=False),
+            patch("cliente.core.listener.registrar_orden_recibida") as register,
             patch(
-                "cliente.core.backup_listener.recibir_orden",
-                return_value=(5, 123, b""),
-            ),
-            patch("cliente.core.backup_listener.iniciar_backup", return_value=4321) as start,
+                "cliente.core.listener.iniciar_backup",
+                return_value=MagicMock(pid=4321),
+            ) as start,
+            patch(
+                "cliente.core.listener.finalizar_backup",
+                return_value={"order_id": 123, "estado_ejecucion": "completado"},
+            ) as finish,
+            patch("cliente.core.listener.enviar_orden") as send_order,
         ):
-            backup_listener._atender_conexion(
-                self.conn,
-                self.direccion,
-                self.contexto,
-                self.huella_admin,
-            )
+            listener._manejar_conexion(self.conn, self.direccion)
 
-        start.assert_called_once_with()
-        self.seguro.sendall.assert_called_once_with(b"OK")
+        registrar_ip.assert_called_once_with("192.168.1.20")
+        register.assert_called_once_with(123)
+        start.assert_called_once_with(123)
+        finish.assert_called_once()
+        self.assertEqual(
+            [llamada.args[0] for llamada in self.conn.sendall.call_args_list],
+            [b"RC", b"OK"],
+        )
+        self.assertEqual(
+            send_order.call_args.args[1],
+            TipoOrden.RESULTADO_BACKUP,
+        )
 
-    def test_rejects_unpinned_admin_before_reading_order(self):
+    def test_rejects_nonempty_backup_payload(self):
         with (
-            patch.object(
-                self.seguro,
-                "getpeercert",
-                return_value=b"other-certificate",
-            ),
             patch(
-                "cliente.core.backup_listener.huella_sha256_certificado",
-                return_value="cd" * 32,
+                "cliente.core.listener.recibir_orden",
+                return_value=(TipoOrden.EJECUTAR_BACKUP, 123, b"unexpected"),
             ),
-            patch("cliente.core.backup_listener.recibir_orden") as receive,
-            patch("cliente.core.backup_listener.iniciar_backup") as start,
+            patch("cliente.core.listener.registrar_ip_admin"),
+            patch("cliente.core.listener.limpiar_temporales"),
+            patch("cliente.core.listener.iniciar_backup") as start,
         ):
-            backup_listener._atender_conexion(
-                self.conn,
-                self.direccion,
-                self.contexto,
-                self.huella_admin,
-            )
+            listener._manejar_conexion(self.conn, self.direccion)
 
-        self.seguro.sendall.assert_called_once_with(b"ER")
-        receive.assert_not_called()
+        self.conn.sendall.assert_called_once_with(b"ER")
         start.assert_not_called()
 
-    def test_tls_handshake_failure_never_sends_plaintext_response(self):
-        self.contexto.wrap_socket.side_effect = ssl.SSLError("handshake rejected")
-        with patch("cliente.core.backup_listener.iniciar_backup") as start:
-            backup_listener._atender_conexion(
-                self.conn,
-                self.direccion,
-                self.contexto,
-                self.huella_admin,
-            )
+    def test_answers_status_query_without_starting_backup(self):
+        with (
+            patch(
+                "cliente.core.listener.recibir_orden",
+                return_value=(TipoOrden.CONSULTAR_ESTADO_BACKUP, 123, b""),
+            ),
+            patch("cliente.core.listener.registrar_ip_admin"),
+            patch("cliente.core.listener.limpiar_temporales"),
+            patch(
+                "cliente.core.listener.obtener_estado_backup",
+                return_value={"estado_ejecucion": "desconocido"},
+            ),
+            patch("cliente.core.listener.iniciar_backup") as start,
+            patch("cliente.core.listener.enviar_orden") as send_order,
+        ):
+            listener._manejar_conexion(self.conn, self.direccion)
 
-        self.conn.sendall.assert_not_called()
+        start.assert_not_called()
+        self.assertEqual(
+            send_order.call_args.args[1],
+            TipoOrden.RESPUESTA_ESTADO_BACKUP,
+        )
+
+    def test_rejects_a_second_backup_without_overwriting_current_order(self):
+        with (
+            patch(
+                "cliente.core.listener.recibir_orden",
+                return_value=(TipoOrden.EJECUTAR_BACKUP, 456, b""),
+            ),
+            patch("cliente.core.listener.registrar_ip_admin"),
+            patch("cliente.core.listener.limpiar_temporales"),
+            patch("cliente.core.listener.backup_en_ejecucion", return_value=True),
+            patch("cliente.core.listener.registrar_orden_recibida") as register,
+            patch("cliente.core.listener.iniciar_backup") as start,
+        ):
+            listener._manejar_conexion(self.conn, self.direccion)
+
+        self.conn.sendall.assert_called_once_with(b"ER")
+        register.assert_not_called()
         start.assert_not_called()
 
-    def test_rejects_payload_or_different_order(self):
-        with (
-            patch.object(
-                self.seguro,
-                "getpeercert",
-                return_value=b"admin-certificate",
-            ),
-            patch(
-                "cliente.core.backup_listener.huella_sha256_certificado",
-                return_value=self.huella_admin,
-            ),
-            patch(
-                "cliente.core.backup_listener.recibir_orden",
-                return_value=(5, 123, b"unexpected"),
-            ),
-            patch("cliente.core.backup_listener.iniciar_backup") as start,
-        ):
-            backup_listener._atender_conexion(
-                self.conn,
-                self.direccion,
-                self.contexto,
-                self.huella_admin,
-            )
-
-        self.seguro.sendall.assert_called_once_with(b"ER")
-        start.assert_not_called()
-
-    def test_disabled_without_certificates_does_not_bind_port(self):
-        with (
-            patch(
-                "cliente.core.backup_listener.configurar_servidor_backup_desde_entorno",
-                return_value=None,
-            ),
-            patch("cliente.core.backup_listener.socket.socket") as socket_factory,
-        ):
-            result = backup_listener.iniciar_listener_backup()
-
-        self.assertIsNone(result)
-        socket_factory.assert_not_called()
-
-    def test_bad_backup_tls_config_does_not_disable_legacy_listener(self):
-        with (
-            patch(
-                "cliente.main.iniciar_listener_backup",
-                side_effect=RuntimeError("invalid test configuration"),
-            ),
-            patch("cliente.main.iniciar_listener") as legacy_listener,
-        ):
+    def test_client_main_starts_unified_listener(self):
+        with patch("cliente.main.iniciar_listener") as unified_listener:
             cliente_main.main()
 
-        legacy_listener.assert_called_once_with()
+        unified_listener.assert_called_once_with()
 
 
 if __name__ == "__main__":

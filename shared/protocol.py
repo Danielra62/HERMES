@@ -21,6 +21,9 @@ class TipoOrden(IntEnum):
     IMAGEN = 3
     HEARTBEAT = 4
     EJECUTAR_BACKUP = 5
+    CONSULTAR_ESTADO_BACKUP = 6
+    RESULTADO_BACKUP = 7
+    RESPUESTA_ESTADO_BACKUP = 8
 
 
 def empacar_header(

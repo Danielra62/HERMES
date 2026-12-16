@@ -2,6 +2,7 @@ import json
 import os
 import queue
 import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -13,10 +14,18 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
-from shared.constants import PUERTO, CMD_MENSAJE
-from shared.constants import TIMEOUT
-from shared.protocol import VERSION_PROTOCOLO, TipoOrden, recibir_orden
+from shared.constants import PUERTO, CMD_MENSAJE, TIMEOUT, TIMEOUT_BACKUP_RESULTADO
+from shared.protocol import VERSION_PROTOCOLO, TipoOrden, enviar_orden, recibir_orden
 
+from cliente.core.backup import (
+    backup_en_ejecucion,
+    finalizar_backup,
+    iniciar_backup,
+    obtener_estado_backup,
+    registrar_fallo_inicio,
+    registrar_orden_recibida,
+    registrar_resultado_desconocido,
+)
 from cliente.core.wallpaper import aplicar_fondo
 from cliente.core.heartbeat import registrar_ip_admin
 from cliente.core.messaging import mostrar_mensaje
@@ -25,6 +34,7 @@ HOST = "0.0.0.0"
 CARPETA_IMAGENES_TEMP = os.path.join(tempfile.gettempdir(), "HermesTemp")
 RUTA_FONDO_ACTUAL = os.path.join(CARPETA_IMAGENES_TEMP, "fondo_actual.bmp")
 _LOCK_FONDO = threading.Lock()
+_LOCK_ORDEN_BACKUP = threading.Lock()
 _LOCK_INTERFAZ = threading.Lock()
 _HILO_INTERFAZ: threading.Thread | None = None
 _INTERFAZ_LISTA = threading.Event()
@@ -375,20 +385,110 @@ def _asegurar_interfaz_lista(timeout: float = 2) -> bool:
         )
 
 
+def _atender_orden_backup(
+    conn: socket.socket,
+    direccion: tuple[str, int],
+    tipo_orden: int,
+    order_id: int,
+    payload: bytes,
+) -> None:
+    """Atiende las órdenes de consulta o ejecución de backup sobre TCP v2."""
+    if payload:
+        conn.sendall(b"ER")
+        print(
+            f"[BACKUP][RECHAZADO] Orden inválida de {direccion[0]} "
+            f"(order_id={order_id})"
+        )
+        return
+
+    if tipo_orden == TipoOrden.CONSULTAR_ESTADO_BACKUP:
+        estado = obtener_estado_backup()
+        respuesta = json.dumps(
+            estado,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        enviar_orden(
+            conn,
+            TipoOrden.RESPUESTA_ESTADO_BACKUP,
+            order_id,
+            respuesta,
+        )
+        return
+
+    conn.settimeout(TIMEOUT_BACKUP_RESULTADO)
+    with _LOCK_ORDEN_BACKUP:
+        if backup_en_ejecucion():
+            conn.sendall(b"ER")
+            return
+        try:
+            registrar_orden_recibida(order_id)
+            conn.sendall(b"RC")
+            proceso = iniciar_backup(order_id)
+        except (
+            OSError,
+            RuntimeError,
+            subprocess.SubprocessError,
+            ValueError,
+        ) as exc:
+            print(f"[BACKUP][ERROR] No se pudo iniciar el proceso: {exc}")
+            try:
+                registrar_fallo_inicio(order_id, str(exc))
+            except (OSError, RuntimeError) as persistencia_exc:
+                print(
+                    "[BACKUP][ERROR] No se pudo persistir el fallo de inicio: "
+                    f"{persistencia_exc}"
+                )
+            conn.sendall(b"ER")
+            return
+
+    conn.sendall(b"OK")
+    print(
+        f"[BACKUP] Orden aceptada de {direccion[0]} "
+        f"(order_id={order_id}, pid={proceso.pid})"
+    )
+    try:
+        resultado = finalizar_backup(proceso, order_id)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        resultado = registrar_resultado_desconocido(order_id, str(exc))
+    enviar_orden(
+        conn,
+        TipoOrden.RESULTADO_BACKUP,
+        order_id,
+        json.dumps(
+            resultado,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8"),
+    )
+
+
 def _manejar_conexion(conn, direccion):
     try:
         primer_byte = conn.recv(1, socket.MSG_PEEK)
         if primer_byte == bytes([VERSION_PROTOCOLO]):
-            tipo_orden, order_id, payload = recibir_orden(conn)
+            try:
+                tipo_orden, order_id, payload = recibir_orden(conn)
+            except (ConnectionError, ValueError) as exc:
+                print(f"[ORDEN v2][RECHAZADO] {direccion[0]}: {exc}")
+                return
             print(f"[ORDEN v2] id={order_id}")
             if tipo_orden in (
                 TipoOrden.HEARTBEAT,
                 TipoOrden.IMAGEN,
                 TipoOrden.CAMBIAR_FONDO,
                 TipoOrden.MENSAJE,
+                TipoOrden.EJECUTAR_BACKUP,
+                TipoOrden.CONSULTAR_ESTADO_BACKUP,
             ):
                 registrar_ip_admin(direccion[0])
             limpiar_temporales()
+            if tipo_orden in (
+                TipoOrden.EJECUTAR_BACKUP,
+                TipoOrden.CONSULTAR_ESTADO_BACKUP,
+            ):
+                _atender_orden_backup(conn, direccion, tipo_orden, order_id, payload)
+                return
             if tipo_orden == TipoOrden.HEARTBEAT:
                 if payload:
                     raise ValueError("El payload de HEARTBEAT debe estar vacío")

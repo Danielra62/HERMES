@@ -372,6 +372,103 @@ input[type="file"]::file-selector-button {
     font-size: 12px;
 }
 
+.backup-enrollment {
+    align-items: flex-end;
+    margin-top: 20px;
+}
+
+.backup-enrollment .form-group {
+    flex: 1;
+    margin-bottom: 0;
+}
+
+.backup-toolbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 20px;
+}
+
+.backup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.backup-actions .btn {
+    padding: 10px 14px;
+    font-size: 13px;
+}
+
+.backup-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.backup-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 760px;
+}
+
+.backup-table th,
+.backup-table td {
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.backup-table th {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.backup-table td:first-child,
+.backup-table th:first-child {
+    width: 40px;
+}
+
+.backup-table td strong,
+.backup-table td small {
+    display: block;
+}
+
+.backup-table td small {
+    margin-top: 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.backup-status {
+    display: inline-block;
+    padding: 5px 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.15);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.backup-status.is-success {
+    color: #a7f3d0;
+    background: rgba(16, 185, 129, 0.16);
+}
+
+.backup-status.is-warning {
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.16);
+}
+
+.backup-status.is-active {
+    color: #bfdbfe;
+    background: rgba(59, 130, 246, 0.2);
+}
+
 /* Group deletion confirmation */
 .modal-backdrop {
     position: fixed;
@@ -439,3 +536,18 @@ input[type="file"]::file-selector-button {
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (max-width: 900px) {
+    .backup-toolbar {
+        flex-direction: column;
+    }
+
+    .backup-actions {
+        justify-content: flex-start;
+    }
+
+    .backup-enrollment {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}

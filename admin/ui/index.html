@@ -21,6 +21,7 @@
                 <li><button class="nav-btn" data-target="wallpaper">Fondos</button></li>
                 <li><button class="nav-btn" data-target="mensajes">Mensajes</button></li>
                 <li><button class="nav-btn" data-target="clientes">Clientes</button></li>
+                <li><button class="nav-btn" data-target="backup">Backup</button></li>
             </ul>
         </nav>
 
@@ -223,6 +224,64 @@
                         <button id="btn-remove-grupo" class="btn danger full-width" style="margin-top: 8px;">Eliminar Grupo</button>
                         <div id="cli-grupo-error2" class="error-msg hidden"></div>
                     </div>
+                </div>
+            </section>
+
+            <!-- BACKUP VIEW -->
+            <section id="backup" class="view hidden">
+                <header>
+                    <h2>Backup remoto</h2>
+                    <p class="subtitle">Consulta y controla la ejecución de backup en equipos habilitados.</p>
+                </header>
+
+                <div class="content-box glass">
+                    <h3>Habilitar un equipo</h3>
+                    <p class="form-help">
+                        Solo los equipos registrados y habilitados pueden recibir órdenes de backup desde esta vista.
+                        El cliente ejecutará el script configurado únicamente si existe en el equipo.
+                    </p>
+                    <div class="form-row backup-enrollment">
+                        <div class="form-group">
+                            <label for="backup-cliente-habilitar">Equipo registrado</label>
+                            <select id="backup-cliente-habilitar" class="input"></select>
+                        </div>
+                        <button id="backup-btn-habilitar" class="btn primary">Habilitar</button>
+                    </div>
+                    <div id="backup-error" class="error-msg hidden" role="alert"></div>
+                </div>
+
+                <div class="content-box glass">
+                    <div class="backup-toolbar">
+                        <div>
+                            <h3>Equipos y estado</h3>
+                            <p class="form-help">
+                                “Registrado” indica que VersionA escribió el marcador; no verifica por separado el contenido del destino.
+                            </p>
+                        </div>
+                        <div class="backup-actions">
+                            <button id="backup-btn-actualizar" class="btn">Actualizar estados</button>
+                            <button id="backup-btn-pendientes" class="btn primary">Enviar a pendientes</button>
+                            <button id="backup-btn-enviar" class="btn success">Enviar seleccionados</button>
+                        </div>
+                    </div>
+                    <div class="backup-table-wrap">
+                        <table class="backup-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col"><input id="backup-seleccionar-todos" type="checkbox" aria-label="Seleccionar equipos habilitados"></th>
+                                    <th scope="col">Equipo</th>
+                                    <th scope="col">Ejecución</th>
+                                    <th scope="col">Estado mensual</th>
+                                    <th scope="col">Último resultado</th>
+                                    <th scope="col">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody id="backup-equipos">
+                                <tr><td colspan="6">Cargando equipos...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div id="backup-resultados" class="result-box hidden" aria-live="polite"></div>
                 </div>
             </section>
         </main>
