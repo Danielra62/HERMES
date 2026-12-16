@@ -10,8 +10,10 @@ conocido del repositorio al 17 de noviembre de 2026. Los números identifican
   imágenes y fondos por TCP, e interfaz web unificada.
 - **Completado:** consolidar el transporte de fondos e imágenes en TCP v2.
 - **Completado:** disponibilidad, heartbeat y sondeo periódico de clientes.
-- **Pendiente:** cola persistente de órdenes, validación del instalador en el
-  laboratorio, empaquetado del admin con Docker y pruebas integrales.
+- **Pendiente:** gestión visual de órdenes (3.3), validación del instalador en
+  el laboratorio, empaquetado del admin con Docker y pruebas integrales.
+- **Planificado para HERMES 0.2:** solicitar desde el admin el inicio del backup
+  local en equipos registrados y mostrar el resultado de cada ejecución.
 
 ### Convenciones
 
@@ -163,6 +165,121 @@ conocido del repositorio al 17 de noviembre de 2026. Los números identifican
   - Agregar un servicio `test-runner` al Compose para ejecutar las pruebas de
     integración con un solo comando.
 
+## Épica 6 — Inicio remoto del backup de oficinas (HERMES 0.2)
+
+- [x] **6.1 — Verificar el flujo local de backup y acordar sus reglas.**
+  - Revisión estática y contexto operativo del usuario: `use.bat` intenta
+    cambiar a `C:\SystemScript\dist`, pero esa carpeta no existe; `VersionA.exe`
+    está en `C:\SystemScript` e incluye `Backup.bat`. El usuario confirma que
+    las oficinas tienen la misma estructura. HERMES fijará `C:\SystemScript`
+    como directorio de trabajo para localizar el ejecutable y el marcador.
+  - `VersionA` conserva las validaciones de Internet, día 15 o posterior y una
+    ejecución por mes. Registra `last_run_date.txt` después de que `Backup.bat`
+    devuelve código 0. El marcador es relativo al directorio de trabajo.
+  - Contexto operativo: la ejecución manual suele tardar menos de dos minutos
+    (estimación del usuario, no medición del Programador); el encargado comunica
+    al día siguiente qué equipos faltan. El Programador sigue siendo el primer
+    intento y HERMES se usará unos días después como alternativa por lote.
+  - No se conocen casos de contenido local borrado sin que llegara el respaldo.
+    La revisión estática observa que `Backup.bat` no comprueba explícitamente el
+    resultado de `robocopy` antes del borrado; esto no constituye un fallo
+    observado. Las credenciales de red del batch se usan, según el usuario, para
+    acceder a la carpeta de destino.
+  - No se observó elevación explícita en `use.bat` ni en `VersionA.py`; HERMES
+    ejecutará con los permisos del proceso cliente, sin elevarlo. `VersionA.py`
+    no muestra protección contra dos instancias; la protección de HERMES y la
+    comprobación de proceso activo se validarán en 6.3/6.6.
+  - Decisión: no modificar `VersionA.exe` ni reemplazar o desactivar el
+    Programador de tareas existente. Las pruebas de ejecución y la documentación
+    de uso para el usuario final se harán al validar y empaquetar la función.
+- [x] **6.2 — Definir el acceso autorizado a la nueva orden.**
+  - Decisión: usar TLS mutuo para la orden de backup en un endpoint dedicado
+    propuesto en el puerto TCP 5007. Se conserva el puerto 5005 para las órdenes
+    actuales y el 5006 para heartbeat. El cliente valida el certificado del admin
+    y el admin valida el certificado del cliente destinatario. No aceptar esta
+    orden por TCP sin cifrar ni permitir fallback silencioso.
+  - La disponibilidad de 5007 en la red institucional aún debe probarse con un
+    listener piloto; que no haya un listener en la PC local no confirma que la
+    red/firewall permita la conexión.
+  - Solo clientes de oficina habilitados para backup tendrán identidad/certificado
+    provisionado; los clientes de laboratorio sin esa función no deben requerir
+    certificados ni aceptar la nueva orden.
+  - Las identidades serán propias de HERMES: no cambiar ni crear cuentas locales,
+    contraseñas o credenciales usadas por ONPE. Usar una clave privada distinta
+    por equipo, protegida con permisos de archivos/certificado para el proceso
+    cliente; no empaquetar una misma clave privada en todos los instaladores.
+    Guardar y cargar los certificados desde la ubicación privada de HERMES, sin
+    instalarlos en el almacén global de confianza de Windows ni modificar
+    certificados, archivos o configuración de ONPE.
+  - Posponer la provisión de certificados reales; durante desarrollo y pruebas
+    usar una CA y certificados de prueba. Definir/probar emisión, instalación
+    protegida, renovación y revocación como requisito para habilitar producción.
+  - En HERMES 0.2 la única operación nueva será iniciar el backup configurado;
+    no aceptar comandos, rutas ni argumentos arbitrarios enviados por la red.
+    Cualquier acción futura, como apagar equipos del laboratorio, requerirá
+    una orden específica, autorización y planificación aparte.
+- [ ] **6.3 — Añadir la orden TCP v2 para iniciar el backup local.**
+  - Añadir un tipo de orden documentado y manejarlo en el listener mTLS del
+    puerto 5007, sin fallback al listener TCP actual.
+  - Validar la ruta fija `C:\SystemScript\use.bat`, ejecutarla con el directorio
+    de trabajo esperado y los permisos del cliente; no elevar el proceso.
+  - Rechazar payloads inválidos y evitar ejecuciones simultáneas del mismo
+    backup en un cliente.
+- [ ] **6.4 — Informar el ciclo de vida y resultado de la ejecución.**
+  - Diferenciar orden recibida, proceso iniciado y backup terminado; no tratar
+    un ACK de recepción como confirmación de que el backup finalizó.
+  - Registrar resultado, código de salida y errores de forma que sobrevivan a
+    reinicios; definir cómo el cliente informa la finalización al admin.
+  - Consultar y reportar `C:\SystemScript\last_run_date.txt`: una fecha del mes
+    actual desde el día 15 indica que `VersionA` registró la ejecución de ese
+    mes; archivo ausente o fecha anterior indica pendiente. La fecha se escribe
+    tras recibir código de salida 0 de `Backup.bat`, por lo que este estado
+    refleja el registro de `VersionA`, no una verificación independiente del
+    contenido en el destino. Un cliente inaccesible o sin estado legible queda
+    como desconocido.
+  - El marcador se define como ruta relativa en `VersionA.py`; verificar cómo
+    se resuelve en las instalaciones y usar el mismo directorio de trabajo al
+    consultar el estado y al iniciar `use.bat`.
+  - Persistir el estado mensual en una tabla separada relacionada con `clientes`,
+    con una fila solo para equipos habilitados para backup. Los laboratorios sin
+    esa función no requieren fila ni nuevos campos obligatorios en `clientes`;
+    los datos todavía no reportados (fecha del marcador/última consulta) deben
+    admitir `NULL`. Incluir la migración para SQLite y MySQL.
+- [ ] **6.5 — Añadir el control de envío y resultados al admin.**
+  - Añadir **Backup** al menú lateral. Permitir seleccionar uno o varios
+    equipos registrados y enviar únicamente a los seleccionados; no incluir
+    un selector de comandos ni destinos no registrados.
+  - Tras el intento del Programador de tareas, ofrecer una acción por lote para
+    iniciar el backup en los equipos registrados que figuren pendientes, sin
+    tener que enviarlos uno por uno. Los equipos desconocidos requieren revisión
+    del operador antes de incluirlos.
+  - Pedir confirmación antes de iniciar el backup en los equipos seleccionados.
+  - Mostrar por equipo identificado, con su IP actual, los estados de orden
+    recibida, proceso iniciado, ejecución registrada por `VersionA` y resultado
+    desconocido; un ACK de recepción no confirma que el respaldo haya llegado al
+    destino.
+  - Bloquear nuevos envíos al mismo equipo mientras la ejecución esté activa.
+    Si se pierde el resultado y queda desconocido, exigir revisión y confirmación
+    del operador antes de permitir otro intento; registrar esa confirmación.
+- [ ] **6.6 — Empaquetar y validar el instalador HERMES 0.2.**
+  - Incluir el cliente actualizado y conservar el mecanismo de instalación y
+    actualización del instalador.
+  - Probar en un entorno aislado o una PC piloto autorizada (sin habilitar las
+    PCs de laboratorio excluidas): éxito, `use.bat` o ejecutable ausente,
+    permisos insuficientes, backup ya activo, reglas de fecha/ejecución mensual
+    y pérdida de conexión antes de recibir el resultado. Verificar también el
+    directorio de trabajo `C:\SystemScript` y la lectura del marcador.
+  - Documentar en `README.md` el uso de **Backup**, sus estados y la secuencia
+    prevista: Programador de tareas primero y envío por lote de pendientes desde
+    HERMES unos días después.
+  - Usar certificados de prueba para validar la instalación en laboratorio;
+    no incluirlos en el instalador de producción ni habilitar el backup en
+    oficinas hasta completar la provisión y protección de certificados reales.
+  - En la PC piloto, comprobar que ONPE sigue funcionando antes y después de
+    instalar HERMES, sin modificar sus cuentas ni certificados.
+  - No reemplazar ni desactivar el Programador de tareas existente hasta
+    completar y aprobar estas pruebas.
+
 ## Decisiones técnicas vigentes
 
 - El admin se ejecuta como aplicación web; el cliente es un proceso Windows y no
@@ -170,8 +287,13 @@ conocido del repositorio al 17 de noviembre de 2026. Los números identifican
 - El transporte final de imágenes y fondos es TCP v2.
 - SQLite en `hermes.db` es el backend predeterminado del repositorio; MySQL
   permanece como opción mediante `HERMES_USE_MYSQL=true`.
-- El esquema SQLite de órdenes ya está migrado y respaldado. El repositorio de
-  persistencia existe, pero los endpoints aún no lo usan; eso corresponde a 3.2.
+- El esquema SQLite de órdenes está migrado y el repositorio persistente ya lo
+  usan los endpoints. El primer intento se realiza en paralelo durante la
+  petición HTTP; las entregas que no pueden hacerse de inmediato quedan
+  pendientes y un worker las reintenta en segundo plano al recuperar
+  disponibilidad o durante el sondeo periódico. Los fallos posteriores a la
+  conexión pueden quedar inciertos y no se reintentan automáticamente para
+  MENSAJE/IMAGEN.
 - El cliente inicia el listener TCP directamente.
 - El admin usa un solo proceso para los listeners/schedulers actuales; revisar
   este supuesto antes de desplegar con varios workers web.
