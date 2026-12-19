@@ -20,6 +20,7 @@ class TipoOrden(IntEnum):
     CAMBIAR_FONDO = 2
     IMAGEN = 3
     HEARTBEAT = 4
+    EJECUTAR_BACKUP = 5
 
 
 def empacar_header(

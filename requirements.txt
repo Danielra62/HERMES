@@ -10,10 +10,10 @@
 #  admin/requirements.txt o cliente/requirements.txt según corresponda,
 #  para que cada imagen quede liviana y sin dependencias del otro lado.
 #
-#  Al usar -r aquí abajo, este archivo simplemente reusa el contenido
-#  de los otros dos -- si agregas algo a admin/ o cliente/, se refleja
-#  aquí automáticamente sin tener que mantener una tercera copia.
+# Al usar -r aquí abajo, este archivo reusa las dependencias de admin,
+# cliente y pruebas sin mantener una tercera copia de sus paquetes.
 # =============================================================
 
 -r admin/requirements.txt
 -r cliente/requirements.txt
+-r tests/requirements.txt

@@ -218,13 +218,30 @@ conocido del repositorio al 17 de noviembre de 2026. Los números identifican
     no aceptar comandos, rutas ni argumentos arbitrarios enviados por la red.
     Cualquier acción futura, como apagar equipos del laboratorio, requerirá
     una orden específica, autorización y planificación aparte.
-- [ ] **6.3 — Añadir la orden TCP v2 para iniciar el backup local.**
+- [x] **6.3 — Añadir la orden TCP v2 para iniciar el backup local.**
   - Añadir un tipo de orden documentado y manejarlo en el listener mTLS del
     puerto 5007, sin fallback al listener TCP actual.
   - Validar la ruta fija `C:\SystemScript\use.bat`, ejecutarla con el directorio
     de trabajo esperado y los permisos del cliente; no elevar el proceso.
   - Rechazar payloads inválidos y evitar ejecuciones simultáneas del mismo
     backup en un cliente.
+  - El listener dedicado debe quedar deshabilitado si no hay certificados
+    configurados; una configuración incompleta debe reportar el error sin
+    impedir que continúe el listener legado de 5005. El ACK confirma inicio del
+    proceso, no finalización del respaldo.
+  - Implementado: `EJECUTAR_BACKUP` usa payload vacío;
+    el listener requiere CA, certificado/clave del cliente y huella SHA-256
+    fijada del certificado admin. El emisor admin fija también la huella del
+    certificado del equipo seleccionado. Los archivos de prueba se configuran
+    mediante `HERMES_BACKUP_TLS_CA_FILE`, `HERMES_BACKUP_TLS_CERT_FILE`,
+    `HERMES_BACKUP_TLS_KEY_FILE` y `HERMES_BACKUP_ADMIN_CERT_SHA256`; el
+    instalador y la interfaz de administración aún no están integrados.
+  - La prueba reproducible usa certificados efímeros y loopback con puerto
+    aleatorio; el lanzador está simulado y nunca ejecuta `use.bat`. La
+    dependencia `cryptography` vive solo en `tests/requirements.txt`, no en los
+    requisitos del cliente/admin ni en el instalador.
+  - El piloto de conectividad en la red institucional y la integración del
+    instalador se validan en 6.6.
 - [ ] **6.4 — Informar el ciclo de vida y resultado de la ejecución.**
   - Diferenciar orden recibida, proceso iniciado y backup terminado; no tratar
     un ACK de recepción como confirmación de que el backup finalizó.
