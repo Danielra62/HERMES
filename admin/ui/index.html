@@ -5,8 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HERMES Admin</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
-    <!-- Google Fonts: Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
     <div class="app-container">
@@ -14,11 +12,14 @@
         <nav class="sidebar">
             <div class="brand">
                 <div class="logo">H</div>
-                <h1>HERMES</h1>
+                <div class="brand-copy">
+                    <h1>HERMES</h1>
+                    <p class="brand-subtitle">Soporte de equipos Windows</p>
+                </div>
             </div>
             <ul class="nav-links">
                 <li><button class="nav-btn active" data-target="dashboard">Dashboard</button></li>
-                <li><button class="nav-btn" data-target="wallpaper">Fondos</button></li>
+                <li><button class="nav-btn" data-target="wallpaper">Fondos e imágenes</button></li>
                 <li><button class="nav-btn" data-target="mensajes">Mensajes</button></li>
                 <li><button class="nav-btn" data-target="clientes">Clientes</button></li>
                 <li><button class="nav-btn" data-target="backup">Backup</button></li>
@@ -40,134 +41,159 @@
                     <p class="subtitle">Resumen de la red local</p>
                 </header>
                 <div class="cards-container">
-                    <div class="card glass">
-                        <div class="card-icon">💻</div>
+                    <article class="card glass">
                         <div class="card-info">
-                            <h3>PCs Conectadas</h3>
+                            <h3>Equipos registrados</h3>
                             <p class="big-number" id="dash-total-pcs">--</p>
                         </div>
-                    </div>
+                    </article>
+                    <article class="card glass">
+                        <div class="card-info">
+                            <h3>Grupos</h3>
+                            <p class="big-number" id="dash-total-groups">--</p>
+                        </div>
+                    </article>
+                </div>
+                <p id="dash-error" class="error-msg hidden" role="alert"></p>
+                <div class="content-box glass dashboard-note">
+                    <h3>Administración de la red</h3>
+                    <p>Gestiona equipos, envía imágenes y mensajes, y consulta los procesos de backup desde el menú lateral.</p>
                 </div>
             </section>
 
             <!-- IMAGES VIEW -->
             <section id="wallpaper" class="view hidden">
                 <header>
-                    <h2>Enviar imagen</h2>
+                    <h2>Fondos e imágenes</h2>
                     <p class="subtitle">Envía una imagen como fondo de pantalla o ventana emergente</p>
                 </header>
-                <div class="content-box glass">
-                    <div class="form-group">
-                        <label for="wp-file">Imagen</label>
-                        <input type="file" id="wp-file" accept="image/*">
-                        <p id="wp-upload-status" class="form-help" aria-live="polite">Selecciona una imagen (máximo 20 MB).</p>
-                        <img id="wp-preview" class="image-preview hidden" alt="Vista previa de la imagen seleccionada">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="wp-tipo">Enviar como</label>
-                        <select id="wp-tipo" class="input">
-                            <option value="fondo">Fondo de pantalla</option>
-                            <option value="imagen">Imagen emergente</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label>Destino</label>
-                        <div class="radio-group">
-                            <label class="radio-label">
-                                <input type="radio" name="wp-target" value="todos" checked> Todos los clientes
-                            </label>
-                            <label class="radio-label">
-                                <input type="radio" name="wp-target" value="grupo"> Por grupo
-                            </label>
-                            <label class="radio-label">
-                                <input type="radio" name="wp-target" value="equipo"> Un equipo específico
-                            </label>
+                <div class="image-layout">
+                    <div class="content-box glass image-form-panel">
+                        <div class="form-group">
+                            <label for="wp-file">Seleccionar imagen</label>
+                            <input type="file" id="wp-file" accept="image/*">
+                            <p id="wp-upload-status" class="form-help" aria-live="polite">Selecciona una imagen (máximo 20 MB).</p>
                         </div>
+
+                        <div class="form-group">
+                            <label for="wp-tipo">Enviar como</label>
+                            <select id="wp-tipo" class="input">
+                                <option value="fondo">Fondo de pantalla</option>
+                                <option value="imagen">Imagen emergente</option>
+                            </select>
+                        </div>
+
+                        <fieldset class="form-group destination-fieldset">
+                            <legend>Destino</legend>
+                            <div class="radio-group">
+                                <label class="radio-label">
+                                    <input type="radio" name="wp-target" value="todos" checked> Todos los clientes
+                                </label>
+                                <label class="radio-label">
+                                    <input type="radio" name="wp-target" value="grupo"> Por grupo
+                                </label>
+                                <label class="radio-label">
+                                    <input type="radio" name="wp-target" value="equipo"> Un equipo específico
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <div id="wp-grupo-container" class="form-group hidden">
+                            <label for="wp-grupo">Grupo</label>
+                            <select id="wp-grupo" class="input"></select>
+                        </div>
+
+                        <div id="wp-uno-container" class="form-group hidden">
+                            <label for="wp-cliente-select">Equipo</label>
+                            <select id="wp-cliente-select" class="input">
+                                <option value="">-- Selecciona un equipo --</option>
+                            </select>
+                        </div>
+
+                        <div class="actions">
+                            <button id="btn-aplicar-fondo" class="btn success" disabled>Enviar imagen</button>
+                        </div>
+                        <div id="wp-resultados" class="result-box hidden" aria-live="polite"></div>
                     </div>
 
-                    <div id="wp-grupo-container" class="form-group hidden">
-                        <label for="wp-grupo">Grupo</label>
-                        <select id="wp-grupo" class="input">
-                        </select>
-                    </div>
-
-                    <div id="wp-uno-container" class="form-group hidden">
-                        <label for="wp-cliente-select">Equipo</label>
-                        <select id="wp-cliente-select" class="input">
-                            <option value="">-- Selecciona un equipo --</option>
-                        </select>
-                    </div>
-
-                    <div class="actions">
-                        <button id="btn-aplicar-fondo" class="btn success" disabled>Enviar</button>
-                    </div>
-                    <div id="wp-resultados" class="result-box hidden" aria-live="polite"></div>
+                    <aside class="content-box glass image-preview-panel">
+                        <h3>Vista previa</h3>
+                        <div class="image-preview-frame">
+                            <img id="wp-preview" class="image-preview hidden" alt="Vista previa de la imagen seleccionada">
+                            <p id="wp-preview-empty">La vista previa aparecerá aquí.</p>
+                        </div>
+                        <p class="form-help">La imagen se procesa y envía al destino elegido.</p>
+                    </aside>
                 </div>
             </section>
 
             <!-- MENSAJES VIEW -->
             <section id="mensajes" class="view hidden">
                 <header>
-                    <h2>Mensajes Emergentes</h2>
+                    <h2>Mensajes</h2>
                     <p class="subtitle">Envía alertas y notificaciones a las pantallas</p>
                 </header>
-                <div class="content-box glass">
-                    <div class="form-row">
-                        <div class="form-group half">
-                            <label for="msg-titulo">Título del mensaje</label>
-                            <input type="text" id="msg-titulo" placeholder="Ej: Aviso de TI">
+                <div class="message-layout">
+                    <div class="content-box glass message-form">
+                        <div class="form-row">
+                            <div class="form-group half">
+                                <label for="msg-titulo">Título del mensaje</label>
+                                <input type="text" id="msg-titulo" placeholder="Ej: Aviso de TI">
+                            </div>
+                            <div class="form-group half">
+                                <label for="msg-icono">Ícono</label>
+                                <select id="msg-icono"></select>
+                            </div>
                         </div>
-                        <div class="form-group half">
-                            <label for="msg-icono">Ícono</label>
-                            <select id="msg-icono">
-                                <!-- Se llena dinámicamente -->
+                        <div class="form-group">
+                            <label for="msg-texto">Cuerpo del mensaje</label>
+                            <textarea id="msg-texto" rows="4" placeholder="Escribe el mensaje aquí..."></textarea>
+                        </div>
+
+                        <fieldset class="form-group destination-fieldset">
+                            <legend>Destinatarios</legend>
+                            <div class="radio-group">
+                                <label class="radio-label">
+                                    <input type="radio" name="msg-target" value="todos" checked> Todos los clientes
+                                </label>
+                                <label class="radio-label">
+                                    <input type="radio" name="msg-target" value="grupo"> Por grupo
+                                </label>
+                                <label class="radio-label">
+                                    <input type="radio" name="msg-target" value="uno"> Un equipo específico
+                                </label>
+                            </div>
+                        </fieldset>
+
+                        <div id="msg-grupo-container" class="form-group hidden">
+                            <label for="msg-grupo">Grupo</label>
+                            <select id="msg-grupo" class="input"></select>
+                        </div>
+
+                        <div id="msg-ip-container" class="form-group hidden">
+                            <label for="msg-cliente-select">Equipo</label>
+                            <select id="msg-cliente-select" class="input">
+                                <option value="">-- Selecciona un equipo --</option>
                             </select>
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label for="msg-texto">Cuerpo del mensaje</label>
-                        <textarea id="msg-texto" rows="4" placeholder="Escribe el mensaje aquí..."></textarea>
-                    </div>
 
-                    <div class="form-group">
-                        <label>Destinatarios</label>
-                        <div class="radio-group">
-                            <label class="radio-label">
-                                <input type="radio" name="msg-target" value="todos" checked> Todos los clientes
-                            </label>
-                            <label class="radio-label">
-                                <input type="radio" name="msg-target" value="grupo"> Por grupo
-                            </label>
-                            <label class="radio-label">
-                                <input type="radio" name="msg-target" value="uno"> Un equipo específico
-                            </label>
+                        <div class="actions">
+                            <button id="btn-enviar-msg" class="btn success">Enviar mensaje</button>
                         </div>
+                        <div id="msg-resultados" class="result-box hidden" aria-live="polite"></div>
                     </div>
 
-                    <!-- Selector de grupo -->
-                    <div id="msg-grupo-container" class="form-group hidden">
-                        <label>Grupo</label>
-                        <select id="msg-grupo" class="input">
-                            <option value="LABORATORIO1">LABORATORIO 1</option>
-                            <option value="LABORATORIO2">LABORATORIO 2</option>
-                            <option value="AULAS">AULAS</option>
-                        </select>
-                    </div>
-
-                    <!-- Selector de equipo individual -->
-                    <div id="msg-ip-container" class="form-group hidden">
-                        <label>Equipo</label>
-                        <select id="msg-cliente-select" class="input">
-                            <option value="">-- Selecciona un equipo --</option>
-                        </select>
-                    </div>
-
-                    <div class="actions">
-                        <button id="btn-enviar-msg" class="btn success">Enviar Mensaje</button>
-                    </div>
-                    <div id="msg-resultados" class="result-box hidden"></div>
+                    <aside class="content-box glass message-preview-panel">
+                        <h3>Vista previa en el equipo</h3>
+                        <div class="message-preview-card">
+                            <div class="message-preview-heading">
+                                <span id="msg-preview-icon" class="message-preview-icon">Info</span>
+                                <strong id="msg-preview-title">Título del mensaje</strong>
+                            </div>
+                            <p id="msg-preview-text">El cuerpo del mensaje aparecerá aquí.</p>
+                        </div>
+                        <p id="msg-preview-target" class="form-help">Para: Todos los clientes</p>
+                    </aside>
                 </div>
             </section>
 
@@ -178,52 +204,65 @@
                     <p class="subtitle">Administra los equipos organizados por grupo</p>
                 </header>
 
-                <div class="content-split">
+                <div class="client-toolbar">
+                    <label class="sr-only" for="cli-search">Buscar equipo o grupo</label>
+                    <input type="search" id="cli-search" class="input" placeholder="Buscar por equipo, IP o grupo">
+                    <label class="sr-only" for="cli-filtro-grupo">Filtrar por grupo</label>
+                    <select id="cli-filtro-grupo" class="input">
+                        <option value="">Todos los grupos</option>
+                    </select>
+                </div>
+
+                <div class="client-layout">
                     <div class="content-box glass list-box">
-                        <h3>Equipos Registrados (<span id="cli-count">0</span>)</h3>
-                        <ul id="cli-lista" class="ip-list">
+                        <div class="section-heading">
+                            <div>
+                                <h3>Equipos registrados</h3>
+                                <p class="form-help">Organizados por grupo y nombre</p>
+                            </div>
+                            <span class="count-badge" id="cli-count">0</span>
+                        </div>
+                        <div id="cli-lista" class="client-groups">
                             <!-- Se llena dinámicamente -->
-                        </ul>
+                        </div>
                     </div>
-                    <div class="content-box glass action-box">
-                        <h3>Añadir Cliente</h3>
-                        <div class="form-group">
-                            <label>Grupo</label>
-                            <select id="cli-grupo" class="input">
-                                <option value="LABORATORIO1">LABORATORIO 1</option>
-                                <option value="LABORATORIO2">LABORATORIO 2</option>
-                                <option value="AULAS">AULAS</option>
-                            </select>
+                    <aside class="client-management">
+                        <div class="content-box glass action-box">
+                            <h3>Añadir equipo</h3>
+                            <div class="form-group">
+                                <label for="cli-grupo">Grupo</label>
+                                <select id="cli-grupo" class="input"></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="cli-nueva-nombre">Nombre del equipo</label>
+                                <input type="text" id="cli-nueva-nombre" class="input" placeholder="Ej: PC 1">
+                            </div>
+                            <div class="form-group">
+                                <label for="cli-nueva-ip">Dirección IP</label>
+                                <input type="text" id="cli-nueva-ip" class="input" placeholder="Ej: 172.16.20.31">
+                            </div>
+                            <button id="btn-add-cliente" class="btn primary full-width">Registrar equipo</button>
+                            <div id="cli-error" class="error-msg hidden" role="alert"></div>
                         </div>
-                        <div class="form-group">
-                            <label>Nombre del PC</label>
-                            <input type="text" id="cli-nueva-nombre" class="input" placeholder="Ej: PC1">
-                        </div>
-                        <div class="form-group">
-                            <label>Dirección IP</label>
-                            <input type="text" id="cli-nueva-ip" class="input" placeholder="Ej: 172.16.20.31">
-                        </div>
-                        <button id="btn-add-cliente" class="btn primary full-width">Registrar</button>
-                        <div id="cli-error" class="error-msg hidden"></div>
-                    </div>
-                    <div class="content-box glass action-box" style="margin-top: 16px;">
-                        <h3>Gestionar Grupos</h3>
-                        <div class="form-group">
-                            <label>Nuevo Grupo</label>
-                            <input type="text" id="cli-nuevo-grupo" class="input" placeholder="Ej: LABORATORIO3">
-                        </div>
-                        <button id="btn-add-grupo" class="btn primary full-width">Crear Grupo</button>
-                        <div id="cli-grupo-error" class="error-msg hidden"></div>
+                        <div class="content-box glass action-box">
+                            <h3>Gestionar grupos</h3>
+                            <div class="form-group">
+                                <label for="cli-nuevo-grupo">Nuevo grupo</label>
+                                <input type="text" id="cli-nuevo-grupo" class="input" placeholder="Ej: LABORATORIO3">
+                            </div>
+                            <button id="btn-add-grupo" class="btn primary full-width">Crear grupo</button>
+                            <div id="cli-grupo-error" class="error-msg hidden" role="alert"></div>
 
-                        <hr style="margin: 16px 0; border-color: var(--border);">
+                            <hr>
 
-                        <h4 style="margin-bottom: 10px;">Eliminar Grupo</h4>
-                        <select id="cli-grupo-eliminar" class="input">
-                            <!-- Se llena dinámicamente -->
-                        </select>
-                        <button id="btn-remove-grupo" class="btn danger full-width" style="margin-top: 8px;">Eliminar Grupo</button>
-                        <div id="cli-grupo-error2" class="error-msg hidden"></div>
-                    </div>
+                            <div class="form-group">
+                                <label for="cli-grupo-eliminar">Eliminar grupo</label>
+                                <select id="cli-grupo-eliminar" class="input"></select>
+                            </div>
+                            <button id="btn-remove-grupo" class="btn danger full-width">Eliminar grupo</button>
+                            <div id="cli-grupo-error2" class="error-msg hidden" role="alert"></div>
+                        </div>
+                    </aside>
                 </div>
             </section>
 

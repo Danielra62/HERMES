@@ -1,8 +1,18 @@
+param
+(
+    [string]$OutputPath
+)
+
 $ErrorActionPreference = "Stop"
 
 $raiz = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $desktop = [Environment]::GetFolderPath("Desktop")
-$salida = Join-Path $desktop "HermesAdmin-portable"
+$salida = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+    Join-Path $desktop "HermesAdmin-portable"
+}
+else {
+    [System.IO.Path]::GetFullPath($OutputPath)
+}
 $python = (Get-Command python -ErrorAction Stop).Source
 $pyinstaller = (Get-Command pyinstaller -ErrorAction Stop).Source
 $pythonVenv = Join-Path $raiz "venv\Scripts\python.exe"

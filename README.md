@@ -188,12 +188,25 @@ firewall TCP `8080` (interfaz web) y `5006`
 La cola portable utiliza SQLite, aunque el código fuente conserve el backend
 MySQL/MariaDB opcional.
 
-La interfaz tiene estas vistas:
+Para crear el portable en una carpeta distinta sin actualizar el del Escritorio,
+indica el destino explícitamente:
 
-- **Dashboard**: total de equipos registrados.
-- **Fondos**: seleccion de imagen y destino masivo, por grupo o individual.
-- **Mensajes**: titulo, texto, icono y destino del mensaje.
-- **Clientes**: gestion de equipos y grupos.
+```powershell
+.\scripts\build_admin_portable.ps1 -OutputPath "$env:USERPROFILE\Downloads\HermesAdminPortable-0.2.0"
+```
+
+La interfaz usa la identidad visual institucional roja, blanca y dorada; los
+colores semánticos de los estados de proceso se mantienen diferenciados.
+Incluye estas vistas:
+
+- **Dashboard**: total de equipos registrados y grupos.
+- **Fondos e imágenes**: envío de una imagen como fondo o imagen emergente a
+  todos los equipos, un grupo o un equipo específico, con vista previa.
+- **Mensajes**: título, texto, icono y destino, con vista previa del mensaje.
+- **Clientes**: equipos agrupados y ordenados alfabéticamente, búsqueda por
+  nombre, IP o grupo, filtro por grupo y gestión de clientes y grupos.
+- **Backup**: habilitación de equipos, consulta de estados y envío a equipos
+  seleccionados o pendientes.
 
 ### Instalador para salones (0.1.5)
 

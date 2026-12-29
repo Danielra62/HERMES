@@ -55,8 +55,33 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // --- CARGAR DATOS INICIALES ---
     async function initDashboard() {
-        const total = await window.hermesApi.getTotalClientes();
-        document.getElementById('dash-total-pcs').textContent = total;
+        const totalEl = document.getElementById('dash-total-pcs');
+        const groupsEl = document.getElementById('dash-total-groups');
+        const errorEl = document.getElementById('dash-error');
+        errorEl.classList.add('hidden');
+        try {
+            const [total, grupos] = await Promise.all([
+                window.hermesApi.getTotalClientes(),
+                window.hermesApi.getClientes(),
+            ]);
+            if (
+                typeof total !== 'number'
+                || !Number.isFinite(total)
+                || !grupos
+                || typeof grupos !== 'object'
+                || Array.isArray(grupos)
+                || grupos.error
+            ) {
+                throw new Error(grupos?.error || 'No se pudo cargar el resumen de HERMES.');
+            }
+            totalEl.textContent = total;
+            groupsEl.textContent = Object.keys(grupos).length;
+        } catch (error) {
+            totalEl.textContent = '—';
+            groupsEl.textContent = '—';
+            errorEl.textContent = error.message || 'No se pudo cargar el resumen de HERMES.';
+            errorEl.classList.remove('hidden');
+        }
     }
 
     async function initMessagesForm() {
@@ -72,55 +97,127 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     async function renderClientsList() {
-    const grupos = await window.hermesApi.getClientes();
-    gruposActuales = grupos;
-    const listEl = document.getElementById('cli-lista');
-    const countEl = document.getElementById('cli-count');
-
-    const total = Object.values(grupos).reduce((s, arr) => s + arr.length, 0);
-    countEl.textContent = total;
-    listEl.replaceChildren();
-
-    for (const [grupo, clientes] of ordenarGrupos(grupos)) {
-        const header = document.createElement('li');
-        header.className = 'group-header';
-        const nombreGrupo = document.createElement('strong');
-        nombreGrupo.textContent = `📁 ${grupo}`;
-        const cantidadGrupo = document.createElement('span');
-        cantidadGrupo.textContent = ` (${clientes.length})`;
-        header.append(nombreGrupo, cantidadGrupo);
-        listEl.appendChild(header);
-
-        if (clientes.length === 0) {
-            const empty = document.createElement('li');
-            empty.style.cssText = 'justify-content:center; color: var(--text-muted); font-size:13px;';
-            empty.textContent = 'Sin clientes en este grupo';
-            listEl.appendChild(empty);
-        } else {
-            ordenarClientes(clientes).forEach(({ nombre, ip }) => {
-                const li = document.createElement('li');
-                const datosCliente = document.createElement('span');
-                datosCliente.textContent = `💻 ${nombre} — ${ip}`;
-                const acciones = document.createElement('div');
-                acciones.className = 'client-actions';
-                const editar = document.createElement('button');
-                editar.className = 'btn client-action';
-                editar.textContent = 'Editar';
-                editar.addEventListener('click', () => window.editCliente(grupo, nombre, ip));
-                const eliminar = document.createElement('button');
-                eliminar.className = 'btn danger client-action';
-                eliminar.textContent = 'Eliminar';
-                eliminar.addEventListener('click', () => window.removeCliente(grupo, ip));
-                acciones.append(editar, eliminar);
-                li.append(datosCliente, acciones);
-                listEl.appendChild(li);
-            });
+        const listEl = document.getElementById('cli-lista');
+        const countEl = document.getElementById('cli-count');
+        try {
+            const grupos = await window.hermesApi.getClientes();
+            if (
+                !grupos
+                || typeof grupos !== 'object'
+                || Array.isArray(grupos)
+                || grupos.error
+                || Object.values(grupos).some(clientes => !Array.isArray(clientes))
+            ) {
+                throw new Error(grupos?.error || 'No se pudo cargar la lista de equipos.');
+            }
+            gruposActuales = grupos;
+            syncGrupoSelects(Object.keys(grupos));
+            renderClientsContent();
+        } catch (error) {
+            countEl.textContent = '—';
+            listEl.replaceChildren();
+            const message = document.createElement('p');
+            message.className = 'error-msg';
+            message.setAttribute('role', 'alert');
+            message.textContent = error.message || 'No se pudo cargar la lista de equipos.';
+            listEl.appendChild(message);
         }
     }
 
-    // Sincronizar todos los selectores de grupo en la app
-    syncGrupoSelects(Object.keys(grupos));
-}
+    function renderClientsContent() {
+        const listEl = document.getElementById('cli-lista');
+        const countEl = document.getElementById('cli-count');
+        const total = Object.values(gruposActuales).reduce(
+            (sum, clientes) => sum + clientes.length,
+            0,
+        );
+        const query = document.getElementById('cli-search').value
+            .trim()
+            .toLocaleLowerCase('es');
+        const grupoFiltro = document.getElementById('cli-filtro-grupo').value;
+        countEl.textContent = total;
+        listEl.replaceChildren();
+
+        let gruposVisibles = 0;
+        for (const [grupo, clientes] of ordenarGrupos(gruposActuales)) {
+            if (grupoFiltro && grupo !== grupoFiltro) continue;
+            const coincidencias = ordenarClientes(clientes).filter(({ nombre, ip }) => (
+                !query
+                || `${grupo} ${nombre} ${ip}`.toLocaleLowerCase('es').includes(query)
+            ));
+            if (query && coincidencias.length === 0) continue;
+
+            const section = document.createElement('section');
+            section.className = 'client-group';
+            const heading = document.createElement('div');
+            heading.className = 'client-group-heading';
+            const title = document.createElement('h4');
+            title.textContent = grupo;
+            const groupCount = document.createElement('span');
+            groupCount.textContent = String(coincidencias.length);
+            heading.append(title, groupCount);
+            section.appendChild(heading);
+
+            if (coincidencias.length === 0) {
+                const empty = document.createElement('p');
+                empty.className = 'client-empty';
+                empty.textContent = 'Sin equipos en este grupo.';
+                section.appendChild(empty);
+            } else {
+                const table = document.createElement('table');
+                table.className = 'client-table';
+                const thead = document.createElement('thead');
+                const headerRow = document.createElement('tr');
+                ['Equipo', 'Dirección IP', 'Acciones'].forEach((label) => {
+                    const cell = document.createElement('th');
+                    cell.scope = 'col';
+                    cell.textContent = label;
+                    headerRow.appendChild(cell);
+                });
+                thead.appendChild(headerRow);
+                const tbody = document.createElement('tbody');
+
+                coincidencias.forEach(({ nombre, ip }) => {
+                    const row = document.createElement('tr');
+                    const nameCell = document.createElement('td');
+                    const name = document.createElement('strong');
+                    name.textContent = nombre;
+                    nameCell.appendChild(name);
+                    const ipCell = document.createElement('td');
+                    ipCell.textContent = ip;
+                    const actionsCell = document.createElement('td');
+                    const actions = document.createElement('div');
+                    actions.className = 'client-actions';
+                    const edit = document.createElement('button');
+                    edit.type = 'button';
+                    edit.className = 'btn client-action';
+                    edit.textContent = 'Editar';
+                    edit.addEventListener('click', () => window.editCliente(grupo, nombre, ip));
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'btn client-action danger';
+                    remove.textContent = 'Eliminar';
+                    remove.addEventListener('click', () => window.removeCliente(grupo, ip));
+                    actions.append(edit, remove);
+                    actionsCell.appendChild(actions);
+                    row.append(nameCell, ipCell, actionsCell);
+                    tbody.appendChild(row);
+                });
+
+                table.append(thead, tbody);
+                section.appendChild(table);
+            }
+            listEl.appendChild(section);
+            gruposVisibles += 1;
+        }
+
+        if (gruposVisibles === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'empty-state';
+            empty.textContent = 'No hay equipos que coincidan con la búsqueda.';
+            listEl.appendChild(empty);
+        }
+    }
 
     async function renderBackupList(selectionToKeep = []) {
         const body = document.getElementById('backup-equipos');
@@ -346,6 +443,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const inputImagen = document.getElementById('wp-file');
         const estadoSubida = document.getElementById('wp-upload-status');
         const vistaPrevia = document.getElementById('wp-preview');
+        const vistaPreviaVacia = document.getElementById('wp-preview-empty');
         const selectorTipo = document.getElementById('wp-tipo');
         const btnAplicar = document.getElementById('btn-aplicar-fondo');
         const wpResult = document.getElementById('wp-resultados');
@@ -443,19 +541,22 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             vistaPrevia.removeAttribute('src');
             vistaPrevia.classList.add('hidden');
+            vistaPreviaVacia.classList.remove('hidden');
 
             if (!archivo) {
                 estadoSubida.textContent = 'Selecciona una imagen (máximo 20 MB).';
                 return;
             }
-            previewUrl = URL.createObjectURL(archivo);
-            vistaPrevia.src = previewUrl;
-            vistaPrevia.classList.remove('hidden');
             if (archivo.size > limiteImagenBytes) {
                 estadoSubida.textContent = 'La imagen supera el máximo permitido de 20 MB';
                 inputImagen.value = '';
                 return;
             }
+
+            previewUrl = URL.createObjectURL(archivo);
+            vistaPrevia.src = previewUrl;
+            vistaPrevia.classList.remove('hidden');
+            vistaPreviaVacia.classList.add('hidden');
 
             uploadingImage = true;
             inputImagen.disabled = true;
@@ -547,7 +648,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 mostrarErrorEnvio('No se pudo conectar con el servidor. Comprueba que el admin esté activo e inténtalo de nuevo.');
             } finally {
                 sendingImage = false;
-                btnAplicar.textContent = 'Enviar';
+                btnAplicar.textContent = 'Enviar imagen';
                 actualizarBotonEnviar();
             }
         });
@@ -559,6 +660,34 @@ document.addEventListener('DOMContentLoaded', async () => {
         const msgIpContainer = document.getElementById('msg-ip-container');
         const msgClienteSelect = document.getElementById('msg-cliente-select');
         const msgResult = document.getElementById('msg-resultados');
+        const msgTituloInput = document.getElementById('msg-titulo');
+        const msgTextoInput = document.getElementById('msg-texto');
+        const msgIconoSelect = document.getElementById('msg-icono');
+        const msgPreviewIcon = document.getElementById('msg-preview-icon');
+        const msgPreviewTitle = document.getElementById('msg-preview-title');
+        const msgPreviewText = document.getElementById('msg-preview-text');
+        const msgPreviewTarget = document.getElementById('msg-preview-target');
+
+        function actualizarVistaPreviaMensaje() {
+            const titulo = msgTituloInput.value.trim();
+            const texto = msgTextoInput.value.trim();
+            const tipoDestino = document.querySelector('input[name="msg-target"]:checked').value;
+            let destino = 'Todos los clientes';
+            if (tipoDestino === 'grupo') {
+                destino = document.getElementById('msg-grupo').value || 'Selecciona un grupo';
+            } else if (tipoDestino === 'uno') {
+                const opcion = msgClienteSelect.selectedOptions[0];
+                destino = opcion?.value
+                    ? opcion.textContent
+                    : 'Selecciona un equipo';
+            }
+
+            msgPreviewIcon.textContent =
+                msgIconoSelect.selectedOptions[0]?.textContent || 'Info';
+            msgPreviewTitle.textContent = titulo || 'Título del mensaje';
+            msgPreviewText.textContent = texto || 'El cuerpo del mensaje aparecerá aquí.';
+            msgPreviewTarget.textContent = `Para: ${destino}`;
+        }
 
         // Mostrar/ocultar selectores según el radio elegido
         rbsMsgTarget.forEach(rb => {
@@ -588,14 +717,25 @@ document.addEventListener('DOMContentLoaded', async () => {
                         });
                         msgClienteSelect.appendChild(optGroup);
                     }
+                    actualizarVistaPreviaMensaje();
                 }
             });
         });
 
+        [msgTituloInput, msgTextoInput].forEach(input => {
+            input.addEventListener('input', actualizarVistaPreviaMensaje);
+        });
+        [msgIconoSelect, msgClienteSelect, document.getElementById('msg-grupo')]
+            .forEach(select => select.addEventListener('change', actualizarVistaPreviaMensaje));
+        rbsMsgTarget.forEach(radio => {
+            radio.addEventListener('change', actualizarVistaPreviaMensaje);
+        });
+        actualizarVistaPreviaMensaje();
+
         btnSendMsg.addEventListener('click', async () => {
-            const titulo = document.getElementById('msg-titulo').value;
-            const texto = document.getElementById('msg-texto').value;
-            const icono = document.getElementById('msg-icono').value;
+            const titulo = msgTituloInput.value;
+            const texto = msgTextoInput.value;
+            const icono = msgIconoSelect.value;
             const targetType = document.querySelector('input[name="msg-target"]:checked').value;
 
             if (targetType === 'uno' && !msgClienteSelect.value) {
@@ -793,6 +933,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         const inputNombre = document.getElementById('cli-nueva-nombre');
         const inputIp = document.getElementById('cli-nueva-ip');
 
+        document.getElementById('cli-search')
+            .addEventListener('input', renderClientsContent);
+        document.getElementById('cli-filtro-grupo')
+            .addEventListener('change', renderClientsContent);
+
         btnAddCli.addEventListener('click', async () => {
             const grupo = selectGrupo.value;
             const nombre = inputNombre.value.trim();
@@ -837,6 +982,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (res.ok) {
                 inputNuevoGrupo.value = '';
                 await renderClientsList();
+                await initDashboard();
             } else {
                 errorGrupo.textContent = res.error;
                 errorGrupo.classList.remove('hidden');
@@ -925,7 +1071,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function syncGrupoSelects(grupos) {
     const gruposOrdenados = [...grupos].sort(compararAlfabeticamente);
-    const selectIds = ['cli-grupo', 'wp-grupo', 'msg-grupo', 'cli-grupo-eliminar'];
+    const selectIds = [
+        'cli-grupo',
+        'wp-grupo',
+        'msg-grupo',
+        'cli-grupo-eliminar',
+        'cli-filtro-grupo',
+    ];
     selectIds.forEach(id => {
         const sel = document.getElementById(id);
         if (!sel) return;
@@ -935,6 +1087,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             const placeholder = document.createElement('option');
             placeholder.value = '';
             placeholder.textContent = '-- Selecciona un grupo --';
+            sel.appendChild(placeholder);
+        } else if (id === 'cli-filtro-grupo') {
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = 'Todos los grupos';
             sel.appendChild(placeholder);
         }
         gruposOrdenados.forEach(g => {
