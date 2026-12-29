@@ -42,9 +42,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de HermesCliente.exe." }
 
     $null = New-Item -ItemType Directory -Force -Path dist\instalador
-    & $pyinstaller --clean --noconfirm --onefile --noconsole --name HermesRegistro `
-        --distpath dist --workpath build\pyinstaller-registro installer\registrar_inventario.py
-    if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de HermesRegistro.exe." }
+    & $pyinstaller --clean --noconfirm --onefile --noconsole --name HermesRegistroOficina `
+        --paths $raiz --distpath dist --workpath build\pyinstaller-registro-oficina `
+        installer\registrar_oficina.py
+    if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de HermesRegistroOficina.exe." }
 
     & $iscc "/DAppVersion=$version" installer\HermesCliente.iss
     if ($LASTEXITCODE -ne 0) { throw "Falló la creación del instalador Inno Setup." }

@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 #define AppName "HERMES Cliente"
@@ -31,12 +31,15 @@ Name: "startup"; Description: "Iniciar HERMES al iniciar sesión de Windows para
 
 [Files]
 Source: "..\dist\HermesCliente\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\HermesRegistro.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\HermesRegistroOficina.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\HERMES Cliente"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
-Name: "{group}\Registrar equipo en inventario"; Filename: "{app}\HermesRegistro.exe"; WorkingDir: "{app}"
+Name: "{group}\Registrar oficina en HERMES"; Filename: "{app}\HermesRegistroOficina.exe"; WorkingDir: "{app}"
 Name: "{commonstartup}\HERMES Cliente"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: startup
+
+[Run]
+Filename: "{app}\{#AppExeName}"; Description: "Ejecutar HERMES Cliente al finalizar"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 Type: files; Name: "{commonstartup}\HERMES Cliente.lnk"
@@ -49,7 +52,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     if not Exec(
-      ExpandConstant('{app}\HermesRegistro.exe'),
+      ExpandConstant('{app}\HermesRegistroOficina.exe'),
       '',
       ExpandConstant('{app}'),
       SW_SHOW,
@@ -57,16 +60,29 @@ begin
       ResultCode
     ) then
       MsgBox(
-        'HERMES se instaló, pero no se pudo abrir el registro del inventario. ' +
-        'Puedes intentarlo de nuevo desde el acceso directo "Registrar equipo en inventario".',
+        'HERMES se instaló, pero no se pudo abrir el registro de oficina. ' +
+        'Puedes intentarlo de nuevo desde el acceso directo "Registrar oficina en HERMES".',
         mbError,
+        MB_OK
+      )
+    else if ResultCode = 1 then
+      MsgBox(
+        'HERMES quedó instalado, pero se canceló el registro en la carpeta compartida. ' +
+        'Puedes volver a intentarlo desde el acceso directo "Registrar oficina en HERMES".',
+        mbInformation,
+        MB_OK
+      )
+    else if ResultCode = 2 then
+      MsgBox(
+        'HERMES quedó instalado. El registro compartido no se completó; se guardó ' +
+        'un JSON local pendiente. La ventana de registro mostró su ubicación.',
+        mbInformation,
         MB_OK
       )
     else if ResultCode <> 0 then
       MsgBox(
-        'HERMES se instaló, pero el inventario compartido no se confirmó. ' +
-        'No se marcó el equipo como registrado. Puedes intentarlo de nuevo desde ' +
-        'el acceso directo "Registrar equipo en inventario".',
+        'HERMES se instaló, pero el registro de oficina no terminó correctamente. ' +
+        'Puedes intentarlo de nuevo desde el acceso directo "Registrar oficina en HERMES".',
         mbError,
         MB_OK
       );

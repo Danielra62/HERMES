@@ -132,7 +132,7 @@ def actualizar_inventario(
         instalaciones.append(equipo)
 
     descriptor, ruta_temporal = tempfile.mkstemp(
-        prefix=f".{NOMBRE_JSON}.",
+        prefix=f".{ruta.name}.",
         suffix=".tmp",
         dir=str(ruta.parent),
     )

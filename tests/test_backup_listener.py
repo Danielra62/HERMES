@@ -20,14 +20,14 @@ class BackupListenerTests(unittest.TestCase):
             ),
             patch("cliente.core.listener.registrar_ip_admin") as registrar_ip,
             patch("cliente.core.listener.limpiar_temporales"),
-            patch("cliente.core.listener.backup_en_ejecucion", return_value=False),
-            patch("cliente.core.listener.registrar_orden_recibida") as register,
+            patch("cliente.core.backup.backup_en_ejecucion", return_value=False),
+            patch("cliente.core.backup.registrar_orden_recibida") as register,
             patch(
-                "cliente.core.listener.iniciar_backup",
+                "cliente.core.backup.iniciar_backup",
                 return_value=MagicMock(pid=4321),
             ) as start,
             patch(
-                "cliente.core.listener.finalizar_backup",
+                "cliente.core.backup.finalizar_backup",
                 return_value={"order_id": 123, "estado_ejecucion": "completado"},
             ) as finish,
             patch("cliente.core.listener.enviar_orden") as send_order,
@@ -55,7 +55,7 @@ class BackupListenerTests(unittest.TestCase):
             ),
             patch("cliente.core.listener.registrar_ip_admin"),
             patch("cliente.core.listener.limpiar_temporales"),
-            patch("cliente.core.listener.iniciar_backup") as start,
+            patch("cliente.core.backup.iniciar_backup") as start,
         ):
             listener._manejar_conexion(self.conn, self.direccion)
 
@@ -71,10 +71,10 @@ class BackupListenerTests(unittest.TestCase):
             patch("cliente.core.listener.registrar_ip_admin"),
             patch("cliente.core.listener.limpiar_temporales"),
             patch(
-                "cliente.core.listener.obtener_estado_backup",
+                "cliente.core.backup.obtener_estado_backup",
                 return_value={"estado_ejecucion": "desconocido"},
             ),
-            patch("cliente.core.listener.iniciar_backup") as start,
+            patch("cliente.core.backup.iniciar_backup") as start,
             patch("cliente.core.listener.enviar_orden") as send_order,
         ):
             listener._manejar_conexion(self.conn, self.direccion)
@@ -93,9 +93,9 @@ class BackupListenerTests(unittest.TestCase):
             ),
             patch("cliente.core.listener.registrar_ip_admin"),
             patch("cliente.core.listener.limpiar_temporales"),
-            patch("cliente.core.listener.backup_en_ejecucion", return_value=True),
-            patch("cliente.core.listener.registrar_orden_recibida") as register,
-            patch("cliente.core.listener.iniciar_backup") as start,
+            patch("cliente.core.backup.backup_en_ejecucion", return_value=True),
+            patch("cliente.core.backup.registrar_orden_recibida") as register,
+            patch("cliente.core.backup.iniciar_backup") as start,
         ):
             listener._manejar_conexion(self.conn, self.direccion)
 
@@ -108,6 +108,34 @@ class BackupListenerTests(unittest.TestCase):
             cliente_main.main()
 
         unified_listener.assert_called_once_with()
+
+    def test_salon_main_starts_listener_without_backup_support(self):
+        from cliente import main_salones
+
+        with patch("cliente.main_salones.iniciar_listener") as unified_listener:
+            main_salones.main()
+
+        unified_listener.assert_called_once_with(permitir_backup=False)
+
+    def test_salon_listener_rejects_backup_order(self):
+        with (
+            patch(
+                "cliente.core.listener.recibir_orden",
+                return_value=(TipoOrden.EJECUTAR_BACKUP, 123, b""),
+            ),
+            patch("cliente.core.listener.registrar_ip_admin") as registrar_ip,
+            patch("cliente.core.listener.limpiar_temporales"),
+            patch("cliente.core.backup.iniciar_backup") as start,
+        ):
+            listener._manejar_conexion(
+                self.conn,
+                self.direccion,
+                permitir_backup=False,
+            )
+
+        self.conn.sendall.assert_called_once_with(b"ER")
+        registrar_ip.assert_not_called()
+        start.assert_not_called()
 
 
 if __name__ == "__main__":

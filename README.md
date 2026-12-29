@@ -6,7 +6,7 @@ equipos cliente mediante sockets TCP.
 
 ## Estado actual
 
-Version configurada en el proyecto: `0.1.0`.
+Version configurada en el proyecto: `0.2.0`.
 
 Actualmente estan implementadas estas funciones:
 
@@ -108,6 +108,28 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\venv\Scripts\Activate.ps1
 ```
 
+### Instalador del cliente Windows
+
+Con PyInstaller e Inno Setup 6 disponibles, compila el instalador desde la raíz:
+
+```powershell
+.\installer\compilar_instalador.ps1
+```
+
+El instalador `0.2.0` crea el cliente y abre el registro de oficina. Si existe
+`C:\Repositorio` con una sola carpeta de oficina aparte de `Log`, los campos de
+oficina y usuario se precargan desde `NOMBRE_OFICINA-NOMBRE_USUARIO`; los
+guiones bajos se muestran como espacios. La dirección IPv4 se detecta
+automáticamente, y los datos se pueden revisar o editar antes de confirmar.
+El registro escribe en `registro_oficinas_hermes.json`, separado del inventario
+del laboratorio `inventario_hermes.json`.
+
+Si la escritura compartida falla, se puede reintentar o cancelar el registro y
+guardar un JSON local pendiente, que se abre en el Bloc de notas. La instalación
+del cliente se conserva aunque el registro no se complete. Al finalizar, una
+casilla marcada inicialmente permite iniciar el cliente de inmediato; otra
+opción independiente controla el inicio automático con Windows.
+
 ## Configuracion
 
 Revisa `shared/constants.py` antes de usar el sistema en la red real:
@@ -172,6 +194,21 @@ La interfaz tiene estas vistas:
 - **Fondos**: seleccion de imagen y destino masivo, por grupo o individual.
 - **Mensajes**: titulo, texto, icono y destino del mensaje.
 - **Clientes**: gestion de equipos y grupos.
+
+### Instalador para salones (0.1.5)
+
+Para crear una variante de cliente sin capacidad de ejecutar backups:
+
+```powershell
+.\installer\compilar_instalador_salones.ps1
+```
+
+El paquete resultante es `dist\instalador\HERMES-Cliente-Salones-Setup-0.1.5.exe`.
+Conserva mensajes, imágenes, fondos y registro de oficina; el listener rechaza
+las órdenes de backup y PyInstaller excluye el módulo de ejecución de backup.
+Usa el mismo identificador de instalación del cliente 0.1.4 para actualizarlo
+en sitio. Esta variante está pensada para equipos de salones; la edición general
+se compila con `installer\compilar_instalador.ps1`.
 
 ### Cliente
 

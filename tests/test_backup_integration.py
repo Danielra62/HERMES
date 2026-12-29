@@ -59,11 +59,11 @@ class BackupTcpIntegrationTests(unittest.TestCase):
         with (
             patch("cliente.core.listener.registrar_ip_admin"),
             patch("cliente.core.listener.limpiar_temporales"),
-            patch("cliente.core.listener.backup_en_ejecucion", return_value=False),
-            patch("cliente.core.listener.registrar_orden_recibida"),
-            patch("cliente.core.listener.iniciar_backup", return_value=proceso) as iniciar,
+            patch("cliente.core.backup.backup_en_ejecucion", return_value=False),
+            patch("cliente.core.backup.registrar_orden_recibida"),
+            patch("cliente.core.backup.iniciar_backup", return_value=proceso) as iniciar,
             patch(
-                "cliente.core.listener.finalizar_backup",
+                "cliente.core.backup.finalizar_backup",
                 return_value={
                     "order_id": 123,
                     "estado_ejecucion": "completado",
@@ -81,7 +81,7 @@ class BackupTcpIntegrationTests(unittest.TestCase):
         with (
             patch("cliente.core.listener.registrar_ip_admin"),
             patch("cliente.core.listener.limpiar_temporales"),
-            patch("cliente.core.listener.iniciar_backup") as iniciar,
+            patch("cliente.core.backup.iniciar_backup") as iniciar,
         ):
             respuesta = self._enviar_orden(TipoOrden.EJECUTAR_BACKUP, b"arbitrary-data")
 
@@ -92,11 +92,11 @@ class BackupTcpIntegrationTests(unittest.TestCase):
         with (
             patch("cliente.core.listener.registrar_ip_admin"),
             patch("cliente.core.listener.limpiar_temporales"),
-            patch("cliente.core.listener.backup_en_ejecucion", return_value=False),
-            patch("cliente.core.listener.registrar_orden_recibida"),
-            patch("cliente.core.listener.registrar_fallo_inicio") as registrar_fallo,
+            patch("cliente.core.backup.backup_en_ejecucion", return_value=False),
+            patch("cliente.core.backup.registrar_orden_recibida"),
+            patch("cliente.core.backup.registrar_fallo_inicio") as registrar_fallo,
             patch(
-                "cliente.core.listener.iniciar_backup",
+                "cliente.core.backup.iniciar_backup",
                 side_effect=FileNotFoundError("No existe C:\\SystemScript\\use.bat"),
             ),
         ):

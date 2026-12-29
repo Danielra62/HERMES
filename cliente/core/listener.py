@@ -17,15 +17,6 @@ from PIL import Image, ImageTk
 from shared.constants import PUERTO, CMD_MENSAJE, TIMEOUT, TIMEOUT_BACKUP_RESULTADO
 from shared.protocol import VERSION_PROTOCOLO, TipoOrden, enviar_orden, recibir_orden
 
-from cliente.core.backup import (
-    backup_en_ejecucion,
-    finalizar_backup,
-    iniciar_backup,
-    obtener_estado_backup,
-    registrar_fallo_inicio,
-    registrar_orden_recibida,
-    registrar_resultado_desconocido,
-)
 from cliente.core.wallpaper import aplicar_fondo
 from cliente.core.heartbeat import registrar_ip_admin
 from cliente.core.messaging import mostrar_mensaje
@@ -393,6 +384,16 @@ def _atender_orden_backup(
     payload: bytes,
 ) -> None:
     """Atiende las órdenes de consulta o ejecución de backup sobre TCP v2."""
+    from cliente.core.backup import (
+        backup_en_ejecucion,
+        finalizar_backup,
+        iniciar_backup,
+        obtener_estado_backup,
+        registrar_fallo_inicio,
+        registrar_orden_recibida,
+        registrar_resultado_desconocido,
+    )
+
     if payload:
         conn.sendall(b"ER")
         print(
@@ -463,7 +464,7 @@ def _atender_orden_backup(
     )
 
 
-def _manejar_conexion(conn, direccion):
+def _manejar_conexion(conn, direccion, permitir_backup: bool = True):
     try:
         primer_byte = conn.recv(1, socket.MSG_PEEK)
         if primer_byte == bytes([VERSION_PROTOCOLO]):
@@ -473,20 +474,29 @@ def _manejar_conexion(conn, direccion):
                 print(f"[ORDEN v2][RECHAZADO] {direccion[0]}: {exc}")
                 return
             print(f"[ORDEN v2] id={order_id}")
-            if tipo_orden in (
+            es_orden_backup = tipo_orden in (
+                TipoOrden.EJECUTAR_BACKUP,
+                TipoOrden.CONSULTAR_ESTADO_BACKUP,
+            )
+            if es_orden_backup and not permitir_backup:
+                conn.sendall(b"ER")
+                print(
+                    f"[BACKUP][RECHAZADO] {direccion[0]} "
+                    "(esta edición de HERMES no incluye backup)"
+                )
+                return
+            ordenes_que_registran_admin = (
                 TipoOrden.HEARTBEAT,
                 TipoOrden.IMAGEN,
                 TipoOrden.CAMBIAR_FONDO,
                 TipoOrden.MENSAJE,
-                TipoOrden.EJECUTAR_BACKUP,
-                TipoOrden.CONSULTAR_ESTADO_BACKUP,
+            )
+            if tipo_orden in ordenes_que_registran_admin or (
+                permitir_backup and es_orden_backup
             ):
                 registrar_ip_admin(direccion[0])
             limpiar_temporales()
-            if tipo_orden in (
-                TipoOrden.EJECUTAR_BACKUP,
-                TipoOrden.CONSULTAR_ESTADO_BACKUP,
-            ):
+            if es_orden_backup:
                 _atender_orden_backup(conn, direccion, tipo_orden, order_id, payload)
                 return
             if tipo_orden == TipoOrden.HEARTBEAT:
@@ -563,7 +573,7 @@ def _manejar_conexion(conn, direccion):
         conn.close()
 
 
-def iniciar_listener():
+def iniciar_listener(permitir_backup: bool = True):
     limpiar_temporales()
     _asegurar_interfaz_lista()
 
@@ -579,6 +589,6 @@ def iniciar_listener():
 
         threading.Thread(
             target=_manejar_conexion,
-            args=(conn, addr),
+            args=(conn, addr, permitir_backup),
             daemon=True,
         ).start()
