@@ -10,6 +10,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     let gruposActuales = {};
     let backupEquipos = [];
     let backupEnProceso = false;
+    const compararAlfabeticamente = (a, b) => a.localeCompare(
+        b,
+        'es',
+        { sensitivity: 'base', numeric: true },
+    );
+    const ordenarGrupos = grupos => Object.entries(grupos)
+        .sort(([grupoA], [grupoB]) => compararAlfabeticamente(grupoA, grupoB));
+    const ordenarClientes = clientes => [...clientes].sort(
+        (clienteA, clienteB) => compararAlfabeticamente(
+            clienteA.nombre,
+            clienteB.nombre,
+        ) || compararAlfabeticamente(clienteA.ip, clienteB.ip),
+    );
 
     loader.classList.remove('active');
     switchView('dashboard');
@@ -68,7 +81,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     countEl.textContent = total;
     listEl.replaceChildren();
 
-    for (const [grupo, clientes] of Object.entries(grupos)) {
+    for (const [grupo, clientes] of ordenarGrupos(grupos)) {
         const header = document.createElement('li');
         header.className = 'group-header';
         const nombreGrupo = document.createElement('strong');
@@ -84,7 +97,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             empty.textContent = 'Sin clientes en este grupo';
             listEl.appendChild(empty);
         } else {
-            clientes.forEach(({ nombre, ip }) => {
+            ordenarClientes(clientes).forEach(({ nombre, ip }) => {
                 const li = document.createElement('li');
                 const datosCliente = document.createElement('span');
                 datosCliente.textContent = `💻 ${nombre} — ${ip}`;
@@ -117,7 +130,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const respuesta = await window.hermesApi.getBackupEquipos();
             if (!respuesta.ok) throw new Error(respuesta.error || 'No se pudo cargar el estado de backup.');
-            backupEquipos = respuesta.clientes;
+            backupEquipos = [...respuesta.clientes].sort((equipoA, equipoB) =>
+                compararAlfabeticamente(equipoA.grupo, equipoB.grupo)
+                || compararAlfabeticamente(equipoA.nombre, equipoB.nombre)
+                || compararAlfabeticamente(equipoA.ip, equipoB.ip));
             body.replaceChildren();
 
             if (backupEquipos.length === 0) {
@@ -482,10 +498,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     placeholder.value = '';
                     placeholder.textContent = '-- Selecciona un equipo --';
                     wpClienteSelect.appendChild(placeholder);
-                    for (const [grupo, clientes] of Object.entries(gruposActuales)) {
+                    for (const [grupo, clientes] of ordenarGrupos(gruposActuales)) {
                         const optGroup = document.createElement('optgroup');
                         optGroup.label = grupo;
-                        clientes.forEach(({ nombre, ip }) => {
+                        ordenarClientes(clientes).forEach(({ nombre, ip }) => {
                             const opt = document.createElement('option');
                             opt.value = ip;
                             opt.textContent = `${nombre} — ${ip}`;
@@ -561,10 +577,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     placeholder.value = '';
                     placeholder.textContent = '-- Selecciona un equipo --';
                     msgClienteSelect.appendChild(placeholder);
-                    for (const [grupo, clientes] of Object.entries(grupos)) {
+                    for (const [grupo, clientes] of ordenarGrupos(grupos)) {
                         const optGroup = document.createElement('optgroup');
                         optGroup.label = grupo;
-                        clientes.forEach(({ nombre, ip }) => {
+                        ordenarClientes(clientes).forEach(({ nombre, ip }) => {
                             const opt = document.createElement('option');
                             opt.value = ip;
                             opt.textContent = `${nombre} — ${ip}`;
@@ -908,6 +924,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // MANTENER SINCRONIZADO WAWLLPAPERS, MENSAJES Y CLIENTES 
 
     function syncGrupoSelects(grupos) {
+    const gruposOrdenados = [...grupos].sort(compararAlfabeticamente);
     const selectIds = ['cli-grupo', 'wp-grupo', 'msg-grupo', 'cli-grupo-eliminar'];
     selectIds.forEach(id => {
         const sel = document.getElementById(id);
@@ -920,7 +937,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             placeholder.textContent = '-- Selecciona un grupo --';
             sel.appendChild(placeholder);
         }
-        grupos.forEach(g => {
+        gruposOrdenados.forEach(g => {
             const opt = document.createElement('option');
             opt.value = g;
             opt.textContent = g;
